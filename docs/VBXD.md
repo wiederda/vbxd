@@ -100,13 +100,45 @@ bevor `OnShutdown`/`OnStop` laufen.
 Timer-Namen werden ohne Beachtung der Groß-/Kleinschreibung verglichen. Bereits
 beim Bauen prüft `vbxc build` im Service-Modus die Eindeutigkeit der Namen
 sowie die Zuordnung zwischen `OnStart` und `OnStop`; ein Verstoß verhindert die
-VBB-Datei. Dynamische Timer-Namen werden abgelehnt, weil sie sich nicht
-statisch prüfen lassen. `timer.StopAll()` in `OnStop` gilt als vollständige
-Bereinigung.
+VBB-Datei. Das gilt für `timer.Start`, `timer.StartOnce`, `timer.StartDaily`,
+`timer.StartWeekly` und `timer.StartMonthly`. Dynamische Timer-Namen werden
+abgelehnt, weil sie sich nicht statisch prüfen lassen. Uhrzeiten,
+Wochentage und Monatstage der kalendergesteuerten Timer müssen ebenfalls
+Literale sein. `timer.StopAll()` in `OnStop` gilt als vollständige Bereinigung.
 
-#### Tägliche Timer
+#### Timer-Arten
 
-Neben Intervall-Timern (`timer.Start`) gibt es `timer.StartDaily(name, "HH:MM")`:
+Alle Timer teilen sich dieselbe Verwaltung und Rückrufkonvention. Ein Name
+bezeichnet innerhalb eines Dienstes genau einen Timer; ein erneuter Start
+ersetzt Typ und Zeitplan.
+
+##### Einmalige Timer
+
+`timer.StartOnce(name, delayMs)` löst genau einmal nach der angegebenen
+Verzögerung in Millisekunden aus:
+
+```vb
+Sub OnStart()
+    timer.StartOnce("nachlauf", 600000)  ' in 10 Minuten
+End Sub
+
+Sub OnStop()
+    timer.StopAll()
+End Sub
+
+Sub OnTimer_nachlauf()
+    ' läuft genau einmal
+End Sub
+```
+
+Nach der Auslösung ist der Timer deaktiviert, bleibt aber definiert und kann
+mit `timer.Restart` erneut gestartet werden. `timer.Start(name, delayMs, True)`
+ist gleichbedeutend.
+
+##### Tägliche Timer
+
+`timer.StartDaily(name, "HH:MM")` löst jeden Tag zur angegebenen lokalen
+Uhrzeit aus:
 
 ```vb
 Sub OnStart()
@@ -131,17 +163,72 @@ End Sub
 - Mehrere tägliche Timer pro Dienst sind möglich und unabhängig. Namen werden
   wie bei Intervall-Timern ohne Beachtung der Groß-/Kleinschreibung verglichen
   und beim Bauen auf Eindeutigkeit geprüft.
-- Ein Name kann nicht gleichzeitig Intervall- und täglicher Timer sein; ein
-  erneuter Start ersetzt Typ und Zeitplan. `timer.Daily(name)` liefert die
-  Uhrzeit, `timer.Interval`/`timer.SetInterval` gelten nur für Intervall-Timer.
+- Ein Name kann nicht gleichzeitig mehrere Timer-Arten bezeichnen; ein erneuter
+  Start ersetzt Typ und Zeitplan. `timer.Daily(name)` liefert die Uhrzeit,
+  `timer.Interval`/`timer.SetInterval` gelten nur für Intervall-Timer.
 - Zeitumstellung: Maßgeblich bleibt die lokale Uhrzeit. Existiert sie beim
   Vorstellen der Uhr nicht (z. B. 02:30), wird der Timer einmal zum
   nächstmöglichen Zeitpunkt danach ausgelöst. Beim Zurückstellen wird genau
   einer der beiden Zeitpunkte verwendet; pro Kalendertag gibt es höchstens
   einen Lauf, auch wenn die Uhr zwischen zwei Auslösungen zurückgestellt wird.
-- Beim Dienststopp werden wartende tägliche Timer über `timer.Stop`,
-  `timer.StopAll` oder das Dienstende beendet; laufende Rückrufe unterliegen wie
-  bisher `timers.max_concurrent`.
+
+##### Wöchentliche Timer
+
+`timer.StartWeekly(name, weekday, "HH:MM")` löst wöchentlich am angegebenen
+Wochentag zur lokalen Uhrzeit aus:
+
+```vb
+Sub OnStart()
+    timer.StartWeekly("wochenbericht", "Montag", "08:00")
+    timer.StartWeekly("pruefung", 5, "18:30")  ' 5 = Freitag
+End Sub
+
+Sub OnStop()
+    timer.StopAll()
+End Sub
+
+Sub OnTimer_wochenbericht()
+    ' läuft jeden Montag um 08:00 lokaler Serverzeit
+End Sub
+```
+
+- `weekday` ist entweder eine Zahl von 1 (Montag) bis 7 (Sonntag) oder ein
+  Wochentagsname. Deutsche und englische Namen sowie übliche Abkürzungen werden
+  ohne Beachtung der Groß-/Kleinschreibung akzeptiert.
+- Ein Start nach dem Termin führt am selben Tag zu keinem Lauf; der nächste
+  findet in der Folgewoche statt.
+- Zeitumstellung und Entdopplung entsprechen den täglichen Timern.
+
+##### Monatliche Timer
+
+`timer.StartMonthly(name, day, "HH:MM")` löst monatlich am angegebenen
+Monatstag zur lokalen Uhrzeit aus:
+
+```vb
+Sub OnStart()
+    timer.StartMonthly("monatsbericht", 1, "06:00")
+End Sub
+
+Sub OnStop()
+    timer.StopAll()
+End Sub
+
+Sub OnTimer_monatsbericht()
+    ' läuft am 1. jedes Monats um 06:00 lokaler Serverzeit
+End Sub
+```
+
+- `day` ist eine Zahl von 1 bis 31.
+- Existiert der Tag in einem Monat nicht (z. B. der 31. im Februar), entfällt der
+  Lauf für diesen Monat; der nächste Lauf findet in einem Monat mit diesem Tag
+  statt.
+- Ein Start nach dem Termin führt im laufenden Monat zu keinem Lauf; der nächste
+  findet im Folgemonat statt. Zeitumstellung und Entdopplung entsprechen den
+  täglichen Timern.
+
+Beim Dienststopp werden wartende Timer über `timer.Stop`, `timer.StopAll` oder
+das Dienstende beendet; laufende Rückrufe unterliegen wie bisher
+`timers.max_concurrent`.
 
 Die Abnahmekriterien aus der Timer-Anforderung prüft
 `vbxd/timer_services_test.go`: zwei Dienste mit gleichem Timernamen, ein
@@ -152,7 +239,9 @@ Rückrufe desselben Namens auch nach einem erneuten Start nicht überlappen und
 dass `timers.max_concurrent` wirkt. `vbxd/timer_daily_test.go` deckt die
 tägliche Ausführung ab: Zeitplanlogik inklusive Sommer-/Winterzeit,
 Auslösung genau einmal, Unabhängigkeit zweier täglicher Timer, ungestörte
-Intervall-Timer und sauberes Beenden.
+Intervall-Timer und sauberes Beenden. `vbxd/timer_calendar_test.go` prüft
+einmalige, wöchentliche und monatliche Timer einschließlich Monatswechsel,
+übersprungener Monatstage, Zeitumstellung, Laufzeit-API und End-to-End-Auslösung.
 
 ## 4. Konfiguration
 

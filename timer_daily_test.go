@@ -15,7 +15,8 @@ import (
 // "Arbeitsauftrag – VBXD Erweiterung der Timer-Implementierung.md":
 // Auslösung zur festgelegten lokalen Uhrzeit, Unabhängigkeit vom Dienststart,
 // getrennte Timer, Zeitumstellung und unverändertes Verhalten der
-// Intervall-Timer.
+// Intervall-Timer. Die Zeitpläne für wöchentliche und monatliche Timer sowie
+// die neuen Startfunktionen stehen in timer_calendar_test.go.
 
 // TestNextDailyRun prüft die Zeitplanung ohne laufende Timer.
 func TestNextDailyRun(t *testing.T) {

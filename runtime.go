@@ -24,8 +24,8 @@ import (
 	"vbx-core/jit"
 	"vbx-core/value"
 	"vbx-core/vbbsign"
-	"vbxd/logging"
 	"vbx-core/vm"
+	"vbxd/logging"
 )
 
 // Gründe für die Beendigung.
@@ -37,18 +37,43 @@ const (
 // ErrShutdownTimeout meldet eine Überschreitung des Beendigungs-Timeouts.
 var ErrShutdownTimeout = errors.New("Beendigungs-Timeout überschritten")
 
+// timerScheduleKind kennzeichnet die Art des Zeitplans eines Timers.
+type timerScheduleKind uint8
+
+const (
+	timerScheduleInterval timerScheduleKind = iota
+	timerScheduleDaily
+	timerScheduleWeekly
+	timerScheduleMonthly
+)
+
+// timerSchedule ist eine unveränderliche Kopie des Zeitplans für eine
+// Auslöse-Schleife. Sie wird beim Start der Schleife erzeugt, damit spätere
+// Änderungen an der Definition die laufende Generation nicht beeinflussen.
+type timerSchedule struct {
+	kind     timerScheduleKind
+	interval time.Duration
+	oneShot  bool
+	hour     int
+	minute   int
+	weekday  int // 1 = Montag ... 7 = Sonntag
+	day      int // 1 ... 31
+}
+
 // timerEntry beschreibt die Definition eines Timers. Die Definition bleibt
 // auch nach einem Stop erhalten; erst ein neuer Start ersetzt sie.
 type timerEntry struct {
 	name     string
+	kind     timerScheduleKind
 	interval time.Duration
 	oneShot  bool
 
-	// daily kennzeichnet einen täglichen Timer; hour:minute ist dann die
-	// lokale Uhrzeit. interval/oneShot bleiben für Intervall-Timer.
-	daily  bool
-	hour   int
-	minute int
+	// hour:minute ist die lokale Uhrzeit kalendergesteuerter Timer;
+	// weekday (1-7) gilt für wöchentliche, day (1-31) für monatliche Timer.
+	hour    int
+	minute  int
+	weekday int
+	day     int
 
 	enabled atomic.Bool
 	warned  atomic.Bool
@@ -111,9 +136,12 @@ type Runtime struct {
 	// internen Healthcheck.
 	startedAtNano atomic.Int64
 
-	// now und nextDaily sind Testhaken für tägliche Timer; im Betrieb nil.
-	now       func() time.Time
-	nextDaily func(now time.Time, hour, minute int) time.Time
+	// now sowie nextDaily, nextWeekly und nextMonthly sind Testhaken für
+	// kalendergesteuerte Timer; im Betrieb nil.
+	now         func() time.Time
+	nextDaily   func(now time.Time, hour, minute int) time.Time
+	nextWeekly  func(now time.Time, weekday, hour, minute int) time.Time
+	nextMonthly func(now time.Time, day, hour, minute int) time.Time
 
 	// apiFailed merkt, ob der letzte API-Initialisierungsversuch
 	// fehlgeschlagen ist. Der Dienststart gilt dann als fehlgeschlagen, auch
@@ -547,15 +575,61 @@ func (r *Runtime) callLifecycle(name string, timeout time.Duration) error {
 // Das gilt auch über einen Neustart hinweg: Ein Name ist immer nur einmal
 // aktiv, und ein neuer Rückruf beginnt erst nach dem Ende des vorigen.
 
-// Timer gibt es in zwei Arten, die sich dieselbe Verwaltung teilen:
-//   - Intervall-Timer (timer.Start): Auslösung nach Ablauf des Intervalls,
-//     optional einmalig.
+// Timer teilen sich dieselbe Verwaltung und kennen vier Zeitplanarten:
+//   - Intervall-Timer (timer.Start, timer.StartOnce): Auslösung nach Ablauf
+//     des Intervalls, optional einmalig.
 //   - Tägliche Timer (timer.StartDaily): Auslösung jeden Tag zur festgelegten
 //     lokalen Uhrzeit, unabhängig vom Startzeitpunkt des Dienstes.
+//   - Wöchentliche Timer (timer.StartWeekly): Auslösung am angegebenen
+//     Wochentag zur lokalen Uhrzeit.
+//   - Monatliche Timer (timer.StartMonthly): Auslösung am angegebenen
+//     Monatstag zur lokalen Uhrzeit; Monate ohne diesen Tag werden übersprungen.
 //
 // timerKey bildet den Schlüssel der Timermap. Timer-Namen werden innerhalb
 // eines Dienstes ohne Beachtung der Groß-/Kleinschreibung verglichen.
 func timerKey(name string) string { return strings.ToLower(name) }
+
+// schedule liefert eine Kopie des Zeitplans für eine neue Auslöse-Schleife.
+func (e *timerEntry) schedule() timerSchedule {
+	return timerSchedule{
+		kind:     e.kind,
+		interval: e.interval,
+		oneShot:  e.oneShot,
+		hour:     e.hour,
+		minute:   e.minute,
+		weekday:  e.weekday,
+		day:      e.day,
+	}
+}
+
+// startTimerDefinition legt eine Timer-Definition an oder ersetzt eine
+// vorhandene und startet eine neue Auslöse-Schleife. Die vorhandene Schleife
+// wird vorher beendet; ein noch laufender Rückruf bleibt davon unberührt.
+func (r *Runtime) startTimerDefinition(name string, apply func(*timerEntry)) error {
+	r.timersMu.Lock()
+	defer r.timersMu.Unlock()
+	if r.stopping.Load() {
+		return errors.New("Dienst wird beendet")
+	}
+	key := timerKey(name)
+	entry, ok := r.timers[key]
+	if !ok {
+		entry = &timerEntry{name: name, run: make(chan struct{}, 1)}
+		r.timers[key] = entry
+	} else {
+		r.stopTimerLocked(entry)
+	}
+	apply(entry)
+	r.startTimerLocked(entry)
+	return nil
+}
+
+func validateTimerClock(hour, minute int) error {
+	if hour < 0 || hour > 23 || minute < 0 || minute > 59 {
+		return fmt.Errorf("Uhrzeit außerhalb des gültigen Bereichs (00:00 bis 23:59)")
+	}
+	return nil
+}
 
 // TimerStart erstellt einen Timer oder aktualisiert einen vorhandenen. Ein
 // erneuter Start erzeugt keinen zweiten Timer, sondern übernimmt das neue
@@ -567,30 +641,30 @@ func (r *Runtime) TimerStart(name string, interval time.Duration, oneShot bool) 
 	if interval <= 0 {
 		return errors.New("Intervall muss größer als 0 sein")
 	}
-	if r.stopping.Load() {
-		return errors.New("Dienst wird beendet")
+	if err := r.startTimerDefinition(name, func(entry *timerEntry) {
+		entry.kind = timerScheduleInterval
+		entry.interval = interval
+		entry.oneShot = oneShot
+		entry.hour = 0
+		entry.minute = 0
+		entry.weekday = 0
+		entry.day = 0
+	}); err != nil {
+		return err
 	}
-
-	r.timersMu.Lock()
-	if r.stopping.Load() {
-		r.timersMu.Unlock()
-		return errors.New("Dienst wird beendet")
-	}
-	key := timerKey(name)
-	entry, ok := r.timers[key]
-	if !ok {
-		entry = &timerEntry{name: name, run: make(chan struct{}, 1)}
-		r.timers[key] = entry
-	} else {
-		r.stopTimerLocked(entry)
-	}
-	entry.interval = interval
-	entry.oneShot = oneShot
-	entry.daily = false
-	r.startTimerLocked(entry)
-	r.timersMu.Unlock()
 
 	r.log.Debugf("Timer '%s' gestartet (Intervall %s, oneShot=%v)", name, interval, oneShot)
+	return nil
+}
+
+// TimerStartOnce startet einen Timer, der einmalig nach der angegebenen
+// Verzögerung ausgelöst wird. Die Definition bleibt danach für ein späteres
+// Restart erhalten.
+func (r *Runtime) TimerStartOnce(name string, delay time.Duration) error {
+	if err := r.TimerStart(name, delay, true); err != nil {
+		return err
+	}
+	r.log.Debugf("Timer '%s' einmalig gestartet (Verzögerung %s)", name, delay)
 	return nil
 }
 
@@ -601,35 +675,80 @@ func (r *Runtime) TimerStartDaily(name string, hour, minute int) error {
 	if name == "" {
 		return errors.New("Name darf nicht leer sein")
 	}
-	if hour < 0 || hour > 23 || minute < 0 || minute > 59 {
-		return fmt.Errorf("Uhrzeit außerhalb des gültigen Bereichs (00:00 bis 23:59)")
+	if err := validateTimerClock(hour, minute); err != nil {
+		return err
 	}
-	if r.stopping.Load() {
-		return errors.New("Dienst wird beendet")
+	if err := r.startTimerDefinition(name, func(entry *timerEntry) {
+		entry.kind = timerScheduleDaily
+		entry.hour = hour
+		entry.minute = minute
+		entry.interval = 0
+		entry.oneShot = false
+		entry.weekday = 0
+		entry.day = 0
+	}); err != nil {
+		return err
 	}
-
-	r.timersMu.Lock()
-	if r.stopping.Load() {
-		r.timersMu.Unlock()
-		return errors.New("Dienst wird beendet")
-	}
-	key := timerKey(name)
-	entry, ok := r.timers[key]
-	if !ok {
-		entry = &timerEntry{name: name, run: make(chan struct{}, 1)}
-		r.timers[key] = entry
-	} else {
-		r.stopTimerLocked(entry)
-	}
-	entry.daily = true
-	entry.hour = hour
-	entry.minute = minute
-	entry.interval = 0
-	entry.oneShot = false
-	r.startTimerLocked(entry)
-	r.timersMu.Unlock()
 
 	r.log.Debugf("Timer '%s' gestartet (täglich %s)", name, host.FormatDailyTime(hour, minute))
+	return nil
+}
+
+// TimerStartWeekly erstellt einen Timer, der wöchentlich am angegebenen
+// Wochentag (1 = Montag bis 7 = Sonntag) zur lokalen Uhrzeit ausgelöst wird,
+// oder aktualisiert einen vorhandenen.
+func (r *Runtime) TimerStartWeekly(name string, weekday, hour, minute int) error {
+	if name == "" {
+		return errors.New("Name darf nicht leer sein")
+	}
+	if weekday < 1 || weekday > 7 {
+		return fmt.Errorf("Wochentag außerhalb des gültigen Bereichs (1 = Montag bis 7 = Sonntag)")
+	}
+	if err := validateTimerClock(hour, minute); err != nil {
+		return err
+	}
+	if err := r.startTimerDefinition(name, func(entry *timerEntry) {
+		entry.kind = timerScheduleWeekly
+		entry.weekday = weekday
+		entry.hour = hour
+		entry.minute = minute
+		entry.interval = 0
+		entry.oneShot = false
+		entry.day = 0
+	}); err != nil {
+		return err
+	}
+
+	r.log.Debugf("Timer '%s' gestartet (wöchentlich %s %s)", name, host.FormatWeekday(weekday), host.FormatDailyTime(hour, minute))
+	return nil
+}
+
+// TimerStartMonthly erstellt einen Timer, der monatlich am angegebenen Tag
+// (1 bis 31) zur lokalen Uhrzeit ausgelöst wird, oder aktualisiert einen
+// vorhandenen. In Monaten ohne diesen Tag entfällt der Lauf.
+func (r *Runtime) TimerStartMonthly(name string, day, hour, minute int) error {
+	if name == "" {
+		return errors.New("Name darf nicht leer sein")
+	}
+	if day < 1 || day > 31 {
+		return fmt.Errorf("Monatstag außerhalb des gültigen Bereichs (1 bis 31)")
+	}
+	if err := validateTimerClock(hour, minute); err != nil {
+		return err
+	}
+	if err := r.startTimerDefinition(name, func(entry *timerEntry) {
+		entry.kind = timerScheduleMonthly
+		entry.day = day
+		entry.hour = hour
+		entry.minute = minute
+		entry.interval = 0
+		entry.oneShot = false
+		entry.weekday = 0
+	}); err != nil {
+		return err
+	}
+
+	r.log.Debugf("Timer '%s' gestartet (monatlich Tag %d %s)", name, day, host.FormatDailyTime(hour, minute))
 	return nil
 }
 
@@ -641,10 +760,42 @@ func (r *Runtime) TimerDaily(name string) (int, int, error) {
 	if !ok {
 		return 0, 0, fmt.Errorf("Timer '%s' existiert nicht", name)
 	}
-	if !entry.daily {
-		return 0, 0, fmt.Errorf("Timer '%s' ist ein Intervall-Timer", name)
+	if entry.kind != timerScheduleDaily {
+		if entry.kind == timerScheduleInterval {
+			return 0, 0, fmt.Errorf("Timer '%s' ist ein Intervall-Timer", name)
+		}
+		return 0, 0, fmt.Errorf("Timer '%s' ist kein täglicher Timer", name)
 	}
 	return entry.hour, entry.minute, nil
+}
+
+// TimerWeekly liefert Wochentag (1 = Montag bis 7 = Sonntag) und Uhrzeit eines
+// wöchentlichen Timers.
+func (r *Runtime) TimerWeekly(name string) (int, int, int, error) {
+	r.timersMu.Lock()
+	defer r.timersMu.Unlock()
+	entry, ok := r.timers[timerKey(name)]
+	if !ok {
+		return 0, 0, 0, fmt.Errorf("Timer '%s' existiert nicht", name)
+	}
+	if entry.kind != timerScheduleWeekly {
+		return 0, 0, 0, fmt.Errorf("Timer '%s' ist kein wöchentlicher Timer", name)
+	}
+	return entry.weekday, entry.hour, entry.minute, nil
+}
+
+// TimerMonthly liefert Monatstag und Uhrzeit eines monatlichen Timers.
+func (r *Runtime) TimerMonthly(name string) (int, int, int, error) {
+	r.timersMu.Lock()
+	defer r.timersMu.Unlock()
+	entry, ok := r.timers[timerKey(name)]
+	if !ok {
+		return 0, 0, 0, fmt.Errorf("Timer '%s' existiert nicht", name)
+	}
+	if entry.kind != timerScheduleMonthly {
+		return 0, 0, 0, fmt.Errorf("Timer '%s' ist kein monatlicher Timer", name)
+	}
+	return entry.day, entry.hour, entry.minute, nil
 }
 
 // TimerStop stoppt einen Timer. Definition und Zeitplan bleiben erhalten,
@@ -676,7 +827,7 @@ func (r *Runtime) TimerStopAll() error {
 }
 
 // TimerRestart startet einen Timer mit seinem zuletzt gespeicherten Zeitplan
-// neu (Intervall oder tägliche Uhrzeit).
+// neu (Intervall, einmalig, täglich, wöchentlich oder monatlich).
 func (r *Runtime) TimerRestart(name string) error {
 	if r.stopping.Load() {
 		return errors.New("Dienst wird beendet")
@@ -699,7 +850,7 @@ func (r *Runtime) TimerRestart(name string) error {
 
 // TimerSetInterval ändert das Intervall eines Timers. Ein laufender Timer
 // beginnt die Zeitmessung neu; ein gestoppter Timer übernimmt nur den neuen
-// Wert und bleibt gestoppt. Für tägliche Timer gibt es kein Intervall.
+// Wert und bleibt gestoppt. Kalendergesteuerte Timer haben kein Intervall.
 func (r *Runtime) TimerSetInterval(name string, interval time.Duration) error {
 	if interval <= 0 {
 		return errors.New("Intervall muss größer als 0 sein")
@@ -717,9 +868,9 @@ func (r *Runtime) TimerSetInterval(name string, interval time.Duration) error {
 		r.timersMu.Unlock()
 		return fmt.Errorf("Timer '%s' existiert nicht", name)
 	}
-	if entry.daily {
+	if entry.kind != timerScheduleInterval {
 		r.timersMu.Unlock()
-		return fmt.Errorf("Timer '%s' ist ein täglicher Timer und hat kein Intervall", name)
+		return fmt.Errorf("Timer '%s' ist kein Intervall-Timer und hat kein Intervall", name)
 	}
 	entry.interval = interval
 	if entry.running {
@@ -787,8 +938,8 @@ func (r *Runtime) TimerInterval(name string) (time.Duration, error) {
 	if !ok {
 		return 0, fmt.Errorf("Timer '%s' existiert nicht", name)
 	}
-	if entry.daily {
-		return 0, fmt.Errorf("Timer '%s' ist ein täglicher Timer und hat kein Intervall", name)
+	if entry.kind != timerScheduleInterval {
+		return 0, fmt.Errorf("Timer '%s' ist kein Intervall-Timer und hat kein Intervall", name)
 	}
 	return entry.interval, nil
 }
@@ -801,14 +952,13 @@ func (r *Runtime) startTimerLocked(entry *timerEntry) {
 	entry.running = true
 	entry.enabled.Store(true)
 	entry.warned.Store(false)
-	interval, oneShot := entry.interval, entry.oneShot
-	daily, hour, minute := entry.daily, entry.hour, entry.minute
+	schedule := entry.schedule()
 	r.wg.Add(1)
-	if daily {
-		go r.runDailyTimer(entry, hour, minute, stop)
+	if schedule.kind == timerScheduleInterval {
+		go r.runTimer(entry, schedule.interval, schedule.oneShot, stop)
 		return
 	}
-	go r.runTimer(entry, interval, oneShot, stop)
+	go r.runCalendarTimer(entry, schedule, stop)
 }
 
 // stopTimerLocked beendet die aktuelle Auslöse-Schleife. Der Aufrufer hält
