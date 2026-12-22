@@ -26,6 +26,7 @@ import (
 	"vbx-core/vbbsign"
 	"vbx-core/vm"
 	"vbxd/logging"
+	"vbxd/timercalendar"
 )
 
 // Gründe für die Beendigung.
@@ -45,6 +46,7 @@ const (
 	timerScheduleDaily
 	timerScheduleWeekly
 	timerScheduleMonthly
+	timerScheduleMonthlyWeekday
 )
 
 // timerSchedule ist eine unveränderliche Kopie des Zeitplans für eine
@@ -58,6 +60,7 @@ type timerSchedule struct {
 	minute   int
 	weekday  int // 1 = Montag ... 7 = Sonntag
 	day      int // 1 ... 31
+	nth      int // 1 ... 5 oder -1 ... -5 (n-ter Wochentag im Monat)
 }
 
 // timerEntry beschreibt die Definition eines Timers. Die Definition bleibt
@@ -69,11 +72,20 @@ type timerEntry struct {
 	oneShot  bool
 
 	// hour:minute ist die lokale Uhrzeit kalendergesteuerter Timer;
-	// weekday (1-7) gilt für wöchentliche, day (1-31) für monatliche Timer.
+	// weekday (1-7) gilt für wöchentliche und monatliche Wochentags-Timer,
+	// day (1-31) für monatliche Timer, nth (1-5 oder -1 bis -5) für
+	// monatliche Wochentags-Timer.
 	hour    int
 	minute  int
 	weekday int
 	day     int
+	nth     int
+
+	// anchor ist der Startzeitpunkt der aktuellen Auslöse-Schleife. Für
+	// Intervall- und einmalige Timer dient er der Kalenderansicht dazu, die
+	// geplanten Ausführungstage (erste Auslösung anchor+interval) zu
+	// berechnen. startTimerLocked setzt ihn unter timersMu.
+	anchor time.Time
 
 	enabled atomic.Bool
 	warned  atomic.Bool
@@ -128,6 +140,11 @@ type Runtime struct {
 	apiPending *host.APIResponse
 	pendingMu  sync.Mutex
 
+	// apiActive steuert die Sichtbarkeit der API-Routen am gemeinsamen
+	// HTTP-Listener. Der Listener selbst kann unabhängig davon für den
+	// Timer-Kalender laufen.
+	apiActive atomic.Bool
+
 	paused   atomic.Bool
 	stopping atomic.Bool
 	started  atomic.Bool
@@ -136,12 +153,13 @@ type Runtime struct {
 	// internen Healthcheck.
 	startedAtNano atomic.Int64
 
-	// now sowie nextDaily, nextWeekly und nextMonthly sind Testhaken für
-	// kalendergesteuerte Timer; im Betrieb nil.
-	now         func() time.Time
-	nextDaily   func(now time.Time, hour, minute int) time.Time
-	nextWeekly  func(now time.Time, weekday, hour, minute int) time.Time
-	nextMonthly func(now time.Time, day, hour, minute int) time.Time
+	// now sowie nextDaily, nextWeekly, nextMonthly und nextMonthlyWeekday
+	// sind Testhaken für kalendergesteuerte Timer; im Betrieb nil.
+	now                func() time.Time
+	nextDaily          func(now time.Time, hour, minute int) time.Time
+	nextWeekly         func(now time.Time, weekday, hour, minute int) time.Time
+	nextMonthly        func(now time.Time, day, hour, minute int) time.Time
+	nextMonthlyWeekday func(now time.Time, nth, weekday, hour, minute int) time.Time
 
 	// apiFailed merkt, ob der letzte API-Initialisierungsversuch
 	// fehlgeschlagen ist. Der Dienststart gilt dann als fehlgeschlagen, auch
@@ -214,16 +232,26 @@ func (r *Runtime) Start(ctx context.Context) error {
 	if err := r.callLifecycle("OnStart", r.timeout()); err != nil {
 		r.log.Errorf("%v", err)
 		r.stopAllTimers()
-		_ = r.stopAPI(2 * time.Second)
+		_ = r.stopHTTP(2 * time.Second)
 		return fmt.Errorf("Dienststart fehlgeschlagen: %w", err)
 	}
 	if failed, cause := r.apiStartFailure(); failed {
 		r.stopAllTimers()
-		_ = r.stopAPI(2 * time.Second)
+		_ = r.stopHTTP(2 * time.Second)
 		if cause != nil {
 			return fmt.Errorf("Dienststart fehlgeschlagen: HTTP-API konnte nicht gestartet werden: %w", cause)
 		}
 		return errors.New("Dienststart fehlgeschlagen: HTTP-API konnte nicht gestartet werden")
+	}
+	// Ein aktivierter Timer-Kalender startet den gemeinsamen HTTP-Listener
+	// unabhängig von api.Start(). Läuft der Listener bereits (weil die VBB
+	// api.Start() aufgerufen hat), wird derselbe Listener mitgenutzt.
+	if r.cfg.Calendar.Enabled {
+		if err := r.startCalendarHTTP(); err != nil {
+			r.stopAllTimers()
+			_ = r.stopHTTP(2 * time.Second)
+			return fmt.Errorf("Dienststart fehlgeschlagen: Timer-Kalender konnte nicht gestartet werden: %w", err)
+		}
 	}
 
 	r.started.Store(true)
@@ -475,9 +503,10 @@ func (r *Runtime) Shutdown(ctx context.Context, reason string) error {
 		r.log.Lifecyclef("Beendigung eingeleitet (%s, Timeout %s)", reason, timeout)
 	}
 
-	// 1./2./3. API kontrolliert beenden; keine neuen HTTP-Anfragen mehr.
-	if err := r.stopAPI(time.Until(deadline)); err != nil {
-		r.log.Warnf("HTTP-API beim Beenden: %v", err)
+	// 1./2./3. Gemeinsamen HTTP-Listener kontrolliert beenden (API und
+	// gegebenenfalls Timer-Kalender); keine neuen HTTP-Anfragen mehr.
+	if err := r.stopHTTP(time.Until(deadline)); err != nil {
+		r.log.Warnf("HTTP-Server beim Beenden: %v", err)
 	}
 
 	// 4. Keine neuen Timer-Auslösungen mehr. Laufende Rückrufe werden vor den
@@ -575,7 +604,7 @@ func (r *Runtime) callLifecycle(name string, timeout time.Duration) error {
 // Das gilt auch über einen Neustart hinweg: Ein Name ist immer nur einmal
 // aktiv, und ein neuer Rückruf beginnt erst nach dem Ende des vorigen.
 
-// Timer teilen sich dieselbe Verwaltung und kennen vier Zeitplanarten:
+// Timer teilen sich dieselbe Verwaltung und kennen fünf Zeitplanarten:
 //   - Intervall-Timer (timer.Start, timer.StartOnce): Auslösung nach Ablauf
 //     des Intervalls, optional einmalig.
 //   - Tägliche Timer (timer.StartDaily): Auslösung jeden Tag zur festgelegten
@@ -584,6 +613,9 @@ func (r *Runtime) callLifecycle(name string, timeout time.Duration) error {
 //     Wochentag zur lokalen Uhrzeit.
 //   - Monatliche Timer (timer.StartMonthly): Auslösung am angegebenen
 //     Monatstag zur lokalen Uhrzeit; Monate ohne diesen Tag werden übersprungen.
+//   - Monatliche Wochentags-Timer (timer.StartMonthlyWeekday): Auslösung am
+//     n-ten Wochentag im Monat (n = 1 bis 5 oder -1 bis -5 für den n-ten von
+//     hinten); Monate ohne diesen Termin werden übersprungen.
 //
 // timerKey bildet den Schlüssel der Timermap. Timer-Namen werden innerhalb
 // eines Dienstes ohne Beachtung der Groß-/Kleinschreibung verglichen.
@@ -599,6 +631,7 @@ func (e *timerEntry) schedule() timerSchedule {
 		minute:   e.minute,
 		weekday:  e.weekday,
 		day:      e.day,
+		nth:      e.nth,
 	}
 }
 
@@ -649,6 +682,7 @@ func (r *Runtime) TimerStart(name string, interval time.Duration, oneShot bool) 
 		entry.minute = 0
 		entry.weekday = 0
 		entry.day = 0
+		entry.nth = 0
 	}); err != nil {
 		return err
 	}
@@ -686,6 +720,7 @@ func (r *Runtime) TimerStartDaily(name string, hour, minute int) error {
 		entry.oneShot = false
 		entry.weekday = 0
 		entry.day = 0
+		entry.nth = 0
 	}); err != nil {
 		return err
 	}
@@ -715,6 +750,7 @@ func (r *Runtime) TimerStartWeekly(name string, weekday, hour, minute int) error
 		entry.interval = 0
 		entry.oneShot = false
 		entry.day = 0
+		entry.nth = 0
 	}); err != nil {
 		return err
 	}
@@ -744,11 +780,47 @@ func (r *Runtime) TimerStartMonthly(name string, day, hour, minute int) error {
 		entry.interval = 0
 		entry.oneShot = false
 		entry.weekday = 0
+		entry.nth = 0
 	}); err != nil {
 		return err
 	}
 
 	r.log.Debugf("Timer '%s' gestartet (monatlich Tag %d %s)", name, day, host.FormatDailyTime(hour, minute))
+	return nil
+}
+
+// TimerStartMonthlyWeekday erstellt einen Timer, der monatlich am n-ten
+// Wochentag (n = 1 bis 5 für den n-ten von vorn, -1 bis -5 für den n-ten von
+// hinten; weekday 1 = Montag bis 7 = Sonntag) zur lokalen Uhrzeit ausgelöst
+// wird, oder aktualisiert einen vorhandenen. Monate ohne diesen Termin werden
+// übersprungen.
+func (r *Runtime) TimerStartMonthlyWeekday(name string, nth, weekday, hour, minute int) error {
+	if name == "" {
+		return errors.New("Name darf nicht leer sein")
+	}
+	if nth == 0 || nth < -5 || nth > 5 {
+		return fmt.Errorf("Wochentag im Monat außerhalb des gültigen Bereichs (1 bis 5 oder -1 bis -5)")
+	}
+	if weekday < 1 || weekday > 7 {
+		return fmt.Errorf("Wochentag außerhalb des gültigen Bereichs (1 = Montag bis 7 = Sonntag)")
+	}
+	if err := validateTimerClock(hour, minute); err != nil {
+		return err
+	}
+	if err := r.startTimerDefinition(name, func(entry *timerEntry) {
+		entry.kind = timerScheduleMonthlyWeekday
+		entry.nth = nth
+		entry.weekday = weekday
+		entry.hour = hour
+		entry.minute = minute
+		entry.interval = 0
+		entry.oneShot = false
+		entry.day = 0
+	}); err != nil {
+		return err
+	}
+
+	r.log.Debugf("Timer '%s' gestartet (monatlich %d. %s %s)", name, nth, host.FormatWeekday(weekday), host.FormatDailyTime(hour, minute))
 	return nil
 }
 
@@ -798,6 +870,70 @@ func (r *Runtime) TimerMonthly(name string) (int, int, int, error) {
 	return entry.day, entry.hour, entry.minute, nil
 }
 
+// TimerMonthlyWeekday liefert Nummer, Wochentag (1 = Montag bis 7 = Sonntag)
+// und Uhrzeit eines monatlichen Wochentags-Timers.
+func (r *Runtime) TimerMonthlyWeekday(name string) (int, int, int, int, error) {
+	r.timersMu.Lock()
+	defer r.timersMu.Unlock()
+	entry, ok := r.timers[timerKey(name)]
+	if !ok {
+		return 0, 0, 0, 0, fmt.Errorf("Timer '%s' existiert nicht", name)
+	}
+	if entry.kind != timerScheduleMonthlyWeekday {
+		return 0, 0, 0, 0, fmt.Errorf("Timer '%s' ist kein monatlicher Wochentags-Timer", name)
+	}
+	return entry.nth, entry.weekday, entry.hour, entry.minute, nil
+}
+
+// timerCalendarSnapshot liefert eine lesende Momentaufnahme aller
+// registrierten Timer für die Kalenderansicht. Es wird keine zweite
+// Timerverwaltung angelegt und kein Timer verändert.
+func (r *Runtime) timerCalendarSnapshot() []timercalendar.Timer {
+	r.timersMu.Lock()
+	defer r.timersMu.Unlock()
+	out := make([]timercalendar.Timer, 0, len(r.timers))
+	for _, entry := range r.timers {
+		timer := timercalendar.Timer{
+			Name:    entry.name,
+			Enabled: entry.enabled.Load(),
+			Kind:    timerCalendarKind(entry.kind, entry.oneShot),
+			Hour:    entry.hour,
+			Minute:  entry.minute,
+			Weekday: entry.weekday,
+			Day:     entry.day,
+			Nth:     entry.nth,
+		}
+		if entry.kind == timerScheduleInterval {
+			timer.Interval = entry.interval
+			timer.Anchor = entry.anchor
+		}
+		out = append(out, timer)
+	}
+	return out
+}
+
+// timerCalendarKind übersetzt die interne Zeitplanart in die Art der
+// Kalender-Momentaufnahme.
+func timerCalendarKind(kind timerScheduleKind, oneShot bool) timercalendar.Kind {
+	switch kind {
+	case timerScheduleInterval:
+		if oneShot {
+			return timercalendar.KindOnce
+		}
+		return timercalendar.KindInterval
+	case timerScheduleDaily:
+		return timercalendar.KindDaily
+	case timerScheduleWeekly:
+		return timercalendar.KindWeekly
+	case timerScheduleMonthly:
+		return timercalendar.KindMonthly
+	case timerScheduleMonthlyWeekday:
+		return timercalendar.KindMonthlyWeekday
+	default:
+		return ""
+	}
+}
+
 // TimerStop stoppt einen Timer. Definition und Zeitplan bleiben erhalten,
 // damit Restart den Timer später wieder aufnehmen kann.
 func (r *Runtime) TimerStop(name string) error {
@@ -827,7 +963,8 @@ func (r *Runtime) TimerStopAll() error {
 }
 
 // TimerRestart startet einen Timer mit seinem zuletzt gespeicherten Zeitplan
-// neu (Intervall, einmalig, täglich, wöchentlich oder monatlich).
+// neu (Intervall, einmalig, täglich, wöchentlich oder monatlich, auch mit
+// Wochentag im Monat).
 func (r *Runtime) TimerRestart(name string) error {
 	if r.stopping.Load() {
 		return errors.New("Dienst wird beendet")
@@ -952,6 +1089,11 @@ func (r *Runtime) startTimerLocked(entry *timerEntry) {
 	entry.running = true
 	entry.enabled.Store(true)
 	entry.warned.Store(false)
+	// Der Zeitpunkt des Schleifenstarts ist zugleich der Bezugspunkt für die
+	// Intervalle und für die Kalenderansicht (erste Auslösung nach einem
+	// Intervall). TimerRestart und ein erneutes Aktivieren erzeugen eine neue
+	// Schleife und damit einen neuen Bezugspunkt.
+	entry.anchor = r.clock()
 	schedule := entry.schedule()
 	r.wg.Add(1)
 	if schedule.kind == timerScheduleInterval {
@@ -1141,9 +1283,11 @@ func (r *Runtime) fireTimer(entry *timerEntry, stop <-chan struct{}) {
 	}
 }
 
-// ---------- HTTP-API ----------
+// ---------- HTTP-API und gemeinsamer HTTP-Listener ----------
 
-// APIStart startet den HTTP-Server.
+// APIStart aktiviert die programmatische HTTP-API. Erforderlichenfalls startet
+// er den gemeinsamen HTTP-Listener; läuft dieser bereits für den
+// Timer-Kalender, wird dieselbe Instanz genutzt und nur die API freigegeben.
 func (r *Runtime) APIStart() error {
 	if !r.cfg.API.Enabled {
 		return r.failAPIStart(errors.New("HTTP-API ist in der Konfiguration deaktiviert (api.enabled)"))
@@ -1161,15 +1305,19 @@ func (r *Runtime) APIStart() error {
 		}
 		r.api = srv
 	}
-	if r.api.Started() {
+	if r.apiActive.Load() {
 		// Die API läuft bereits; das ist kein Initialisierungsfehler.
 		r.clearAPIFailureLocked()
 		return errors.New("HTTP-Server läuft bereits")
 	}
-	if err := r.api.Start(); err != nil {
-		r.recordAPIFailureLocked(err)
-		return err
+	if !r.api.Started() {
+		if err := r.api.Start(); err != nil {
+			r.apiActive.Store(false)
+			r.recordAPIFailureLocked(err)
+			return err
+		}
 	}
+	r.apiActive.Store(true)
 	r.clearAPIFailureLocked()
 	return nil
 }
@@ -1215,13 +1363,22 @@ func (r *Runtime) apiStartFailure() (bool, error) {
 	return r.apiFailed.Load(), r.apiStartErr
 }
 
-// APIStop stoppt den HTTP-Server.
+// APIStop beendet die Freigabe der API-Routen. Läuft der gemeinsame Listener
+// ausschließlich für den Timer-Kalender weiter, bleibt er bestehen; andernfalls
+// wird er gestoppt.
 func (r *Runtime) APIStop() error {
 	return r.stopAPI(5 * time.Second)
 }
 
 func (r *Runtime) stopAPI(timeout time.Duration) error {
 	r.apiMu.Lock()
+	r.apiActive.Store(false)
+	if r.cfg.Calendar.Enabled {
+		// Der gemeinsame Listener bleibt für den Timer-Kalender aktiv.
+		r.clearAPIFailureLocked()
+		r.apiMu.Unlock()
+		return nil
+	}
 	srv := r.api
 	if srv == nil || !srv.Started() {
 		// Ein Stop im nicht gestarteten Zustand darf keinen veralteten
@@ -1243,6 +1400,68 @@ func (r *Runtime) stopAPI(timeout time.Duration) error {
 		r.apiMu.Unlock()
 	}
 	return err
+}
+
+// stopHTTP beendet den gemeinsamen HTTP-Listener unabhängig davon, welche
+// Funktion ihn gestartet hat. Er wird beim Herunterfahren und bei der
+// Fehlerbereinigung eines fehlgeschlagenen Dienststarts verwendet.
+func (r *Runtime) stopHTTP(timeout time.Duration) error {
+	r.apiMu.Lock()
+	r.apiActive.Store(false)
+	srv := r.api
+	if srv == nil || !srv.Started() {
+		r.clearAPIFailureLocked()
+		r.apiMu.Unlock()
+		return nil
+	}
+	r.apiMu.Unlock()
+	if timeout <= 0 {
+		timeout = time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	err := srv.Stop(ctx)
+	if err == nil {
+		r.apiMu.Lock()
+		r.clearAPIFailureLocked()
+		r.apiMu.Unlock()
+	}
+	return err
+}
+
+// startCalendarHTTP stellt sicher, dass der gemeinsame HTTP-Listener für den
+// aktivierten Timer-Kalender läuft. Die API-Routen bleiben dabei deaktiviert,
+// bis die VBB api.Start() aufruft. Ein bereits laufender Listener wird nicht
+// ein zweites Mal gestartet.
+func (r *Runtime) startCalendarHTTP() error {
+	if !r.cfg.Calendar.Enabled {
+		return nil
+	}
+	if r.stopping.Load() {
+		return errors.New("Dienst wird beendet")
+	}
+	r.apiMu.Lock()
+	defer r.apiMu.Unlock()
+	if r.api == nil {
+		srv, err := r.newAPIServer()
+		if err != nil {
+			if r.log != nil {
+				r.log.Errorf("Timer-Kalender konnte nicht gestartet werden: %v", err)
+			}
+			return err
+		}
+		r.api = srv
+	}
+	if r.api.Started() {
+		return nil
+	}
+	if err := r.api.Start(); err != nil {
+		if r.log != nil {
+			r.log.Errorf("Timer-Kalender konnte nicht gestartet werden: %v", err)
+		}
+		return err
+	}
+	return nil
 }
 
 // APIRoute registriert einen Endpunkt.
@@ -1321,19 +1540,22 @@ func (r *Runtime) newAPIServer() (APIServer, error) {
 	// ungeschützt weiterläuft.
 	authEnabled := r.cfg.API.Authentication.Enabled || r.cfg.EffectiveAPIKey() != ""
 	srv := factory(APIServerConfig{
-		Bind:           r.cfg.API.Bind,
-		APIKey:         r.cfg.EffectiveAPIKey(),
-		AuthEnabled:    authEnabled,
-		TLSCert:        r.cfg.API.TLSCert,
-		TLSKey:         r.cfg.API.TLSKey,
-		AllowedMethods: r.cfg.API.AllowedMethods,
-		MaxBodyBytes:   r.cfg.API.MaxBodyBytes,
-		AccessCheck:    r.apiAccessAllowed,
-		ReadAllowed:    r.cfg.API.Permissions.Read,
-		ServiceName:    r.serviceName(),
-		StartedAt:      r.startedAt(),
-		HealthCheck:    r.apiHealth,
-		Handler:        r.handleAPI,
+		Bind:            r.cfg.EffectiveHTTPBind(),
+		APIKey:          r.cfg.EffectiveAPIKey(),
+		AuthEnabled:     authEnabled,
+		TLSCert:         r.cfg.API.TLSCert,
+		TLSKey:          r.cfg.API.TLSKey,
+		AllowedMethods:  r.cfg.API.AllowedMethods,
+		MaxBodyBytes:    r.cfg.API.MaxBodyBytes,
+		AccessCheck:     r.apiAccessAllowed,
+		ReadAllowed:     r.cfg.API.Permissions.Read,
+		ServiceName:     r.serviceName(),
+		StartedAt:       r.startedAt(),
+		HealthCheck:     r.apiHealth,
+		TimerCalendar:   r.timerCalendarSnapshot,
+		CalendarEnabled: r.cfg.Calendar.Enabled,
+		APIActive:       func() bool { return r.apiActive.Load() },
+		Handler:         r.handleAPI,
 	}, r.log)
 	if srv == nil {
 		return nil, errors.New("API-Server konnte nicht erzeugt werden")

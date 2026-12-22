@@ -140,12 +140,14 @@ zusätzlich `-v` verwenden.
 - Der Container läuft als unprivilegierter Benutzer `10001`.
 - Der Containerstart erfolgt ohne Kommandozeilenargumente über
   `VBXD_CONTAINER=1`; die Konfiguration wird über `VBXD_CONFIG` gelesen.
-- `api.bind` steht im Beispiel auf `0.0.0.0:8080`, damit die API innerhalb des
+- `http.bind` steht im Beispiel auf `0.0.0.0:8080`, damit die API innerhalb des
   Containers erreichbar ist. Das ist die Container-Ausnahme; im regulären
-  Dienstbetrieb ist die API standardmäßig an `127.0.0.1:49180` gebunden und
-  nicht für eine öffentliche Bindung vorgesehen. Die Veröffentlichung auf dem
-  Host ist in `compose.vbxd.yaml` standardmäßig auf `127.0.0.1` beschränkt.
+  Dienstbetrieb ist der gemeinsame Listener standardmäßig an `127.0.0.1:49180`
+  gebunden und nicht für eine öffentliche Bindung vorgesehen. Der Timer-Kalender
+  (`calendar.enabled`) darf ausschließlich an Loopback-Adressen binden. Die
+  Veröffentlichung auf dem Host ist in `compose.vbxd.yaml` standardmäßig auf
+  `127.0.0.1` beschränkt.
 - `stop_grace_period` ist größer als `shutdown_timeout`; `docker stop` löst den
   kontrollierten Shutdown über SIGTERM aus.
-- Für einen anderen Port müssen `api.bind`, `ports` und der Healthcheck
+- Für einen anderen Port müssen `http.bind`, `ports` und der Healthcheck
   gemeinsam angepasst werden.

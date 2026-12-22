@@ -1,12 +1,17 @@
 package vbxd
 
-import "time"
+import (
+	"time"
+
+	"vbxd/timercalendar"
+)
 
 // Kalendergesteuerte Timer.
 //
-// Tägliche, wöchentliche und monatliche Timer werden zur festgelegten lokalen
-// Uhrzeit ausgelöst, unabhängig davon, wann der Dienst gestartet wurde.
-// Maßgeblich ist die lokale Systemzeit des Servers.
+// Tägliche, wöchentliche und monatliche Timer (auch am n-ten Wochentag im
+// Monat) werden zur festgelegten lokalen Uhrzeit ausgelöst, unabhängig davon,
+// wann der Dienst gestartet wurde. Maßgeblich ist die lokale Systemzeit des
+// Servers.
 //
 // Verhalten bei der Zeitumstellung:
 //   - Wird die Uhrzeit vor der Sommerzeit vorgestellt und existiert sie an
@@ -21,7 +26,9 @@ import "time"
 //     Folgemonat statt.
 //   - Ein monatlicher Timer an einem Tag, den es in einem Monat nicht gibt
 //     (z. B. der 31. im Februar), wird in diesem Monat nicht ausgelöst und
-//     läuft erst wieder in einem Monat mit diesem Tag.
+//     läuft erst wieder in einem Monat mit diesem Tag. Entsprechend
+//     überspringt ein monatlicher Wochentags-Timer Monate ohne den n-ten
+//     Wochentag (z. B. den 5. Freitag).
 
 // maxCalendarWait begrenzt einen einzelnen Warteabschnitt einer
 // kalendergesteuerten Auslöseschleife. Nach dem Aufwachen wird der Zielzeitpunkt
@@ -93,9 +100,45 @@ func nextMonthlyRun(now time.Time, day, hour, minute int, loc *time.Location) ti
 	return time.Date(year, month, day, hour, minute, 0, 0, loc)
 }
 
+// nextMonthlyWeekdayRun liefert den nächsten Ausführungszeitpunkt für den
+// n-ten Wochentag im Monat ab now. nth > 0 zählt von vorn (1 = erster),
+// nth < 0 von hinten (-1 = letzter). weekday gilt wie bei nextWeeklyRun als
+// 1 = Montag bis 7 = Sonntag. Monate ohne diesen Termin werden übersprungen.
+func nextMonthlyWeekdayRun(now time.Time, nth, weekday, hour, minute int, loc *time.Location) time.Time {
+	if loc == nil {
+		loc = time.Local
+	}
+	local := now.In(loc)
+	year, month, _ := local.Date()
+	for i := 0; i < 24; i++ {
+		if day := monthlyWeekdayDay(year, month, nth, weekday, loc); day > 0 {
+			candidate := time.Date(year, month, day, hour, minute, 0, 0, loc)
+			if candidate.After(now) {
+				return candidate
+			}
+		}
+		month++
+		if month > time.December {
+			month = time.January
+			year++
+		}
+	}
+	// nth liegt immer im Bereich ±1 bis ±5; spätestens nach 24 Monaten ist ein
+	// passender Monat enthalten. Der Zweig dient nur der sicheren Rückgabe.
+	return time.Date(year, month, 1, hour, minute, 0, 0, loc)
+}
+
+// monthlyWeekdayDay liefert den Monatstag des n-ten Wochentags im angegebenen
+// Monat oder 0, wenn es diesen Termin in dem Monat nicht gibt. Die Berechnung
+// liegt zentral im Paket timercalendar, damit Zeitplan und Kalenderansicht
+// dieselbe Terminlogik verwenden.
+func monthlyWeekdayDay(year int, month time.Month, nth, weekday int, loc *time.Location) int {
+	return timercalendar.MonthlyWeekdayDay(year, month, nth, weekday, loc)
+}
+
 // daysInMonth liefert die Anzahl der Kalendertage eines Monats in loc.
 func daysInMonth(year int, month time.Month, loc *time.Location) int {
-	return time.Date(year, month+1, 0, 0, 0, 0, 0, loc).Day()
+	return timercalendar.DaysInMonth(year, month, loc)
 }
 
 // calendarRunDate liefert den Kalendertag eines Ausführungszeitpunkts in der
@@ -105,8 +148,8 @@ func calendarRunDate(at time.Time) string {
 }
 
 // runCalendarTimer ist die Auslöseschleife eines täglichen, wöchentlichen oder
-// monatlichen Timers. Sie beendet sich wie die Intervall-Schleife über
-// Dienstende oder Stop.
+// monatlichen Timers (auch mit Wochentag im Monat). Sie beendet sich wie die
+// Intervall-Schleife über Dienstende oder Stop.
 func (r *Runtime) runCalendarTimer(entry *timerEntry, schedule timerSchedule, stop <-chan struct{}) {
 	defer r.wg.Done()
 	lastRun := ""
@@ -158,7 +201,7 @@ func (r *Runtime) clock() time.Time {
 
 // nextCalendarTarget liefert den nächsten Ausführungszeitpunkt für einen
 // kalendergesteuerten Zeitplan. Tests können die Berechnung über die Haken
-// nextDaily, nextWeekly und nextMonthly verkürzen.
+// nextDaily, nextWeekly, nextMonthly und nextMonthlyWeekday verkürzen.
 func (r *Runtime) nextCalendarTarget(schedule timerSchedule, now time.Time) time.Time {
 	switch schedule.kind {
 	case timerScheduleDaily:
@@ -176,6 +219,11 @@ func (r *Runtime) nextCalendarTarget(schedule timerSchedule, now time.Time) time
 			return r.nextMonthly(now, schedule.day, schedule.hour, schedule.minute)
 		}
 		return nextMonthlyRun(now, schedule.day, schedule.hour, schedule.minute, time.Local)
+	case timerScheduleMonthlyWeekday:
+		if r.nextMonthlyWeekday != nil {
+			return r.nextMonthlyWeekday(now, schedule.nth, schedule.weekday, schedule.hour, schedule.minute)
+		}
+		return nextMonthlyWeekdayRun(now, schedule.nth, schedule.weekday, schedule.hour, schedule.minute, time.Local)
 	default:
 		return time.Time{}
 	}

@@ -16,17 +16,19 @@ import (
 // Config ist die Dienstkonfiguration von VBXD. Sie wird als JSON neben der
 // Programminformation abgelegt; die .vbb-Datei selbst bleibt unverändert.
 type Config struct {
-	Name            string        `json:"name"`
-	DisplayName     string        `json:"display_name,omitempty"`
-	Description     string        `json:"description,omitempty"`
-	Program         string        `json:"program"`
-	WorkingDir      string        `json:"working_dir,omitempty"`
-	ShutdownTimeout int           `json:"shutdown_timeout"` // Millisekunden
-	Log             LogConfig     `json:"log"`
-	API             APIConfig     `json:"api"`
-	Service         ServiceConfig `json:"service,omitempty"`
-	Timers          TimerConfig   `json:"timers"`
-	Signing         SigningConfig `json:"signing"`
+	Name            string         `json:"name"`
+	DisplayName     string         `json:"display_name,omitempty"`
+	Description     string         `json:"description,omitempty"`
+	Program         string         `json:"program"`
+	WorkingDir      string         `json:"working_dir,omitempty"`
+	ShutdownTimeout int            `json:"shutdown_timeout"` // Millisekunden
+	Log             LogConfig      `json:"log"`
+	HTTP            HTTPConfig     `json:"http"`
+	Calendar        CalendarConfig `json:"calendar"`
+	API             APIConfig      `json:"api"`
+	Service         ServiceConfig  `json:"service,omitempty"`
+	Timers          TimerConfig    `json:"timers"`
+	Signing         SigningConfig  `json:"signing"`
 
 	// SystemServices steuert, welche externen Betriebssystemdienste eine VBB
 	// starten, stoppen oder neu starten darf. Fehlt der Block, ist die
@@ -54,10 +56,27 @@ type LogConfig struct {
 	Rotation logging.Rotation `json:"rotation,omitempty"`
 }
 
-// APIConfig konfiguriert den HTTP-Server.
+// HTTPConfig konfiguriert den gemeinsamen HTTP-Listener für API und
+// Timer-Kalender. Es gibt genau einen Listener je Runtime; er wird nur
+// gestartet, wenn mindestens eine HTTP-Funktion aktiviert ist.
+type HTTPConfig struct {
+	Bind string `json:"bind"`
+}
+
+// CalendarConfig konfiguriert den Timer-Kalender. Der Kalender ist unabhängig
+// von der programmatischen API aktivierbar und benötigt keinen Aufruf von
+// api.Start().
+type CalendarConfig struct {
+	Enabled bool `json:"enabled"`
+}
+
+// APIConfig konfiguriert die programmatische HTTP-API.
 type APIConfig struct {
-	Enabled        bool           `json:"enabled"`
-	Bind           string         `json:"bind"`
+	Enabled bool `json:"enabled"`
+	// Bind ist der frühere Ort der Bind-Adresse. Neue Konfigurationen setzen
+	// http.bind; ein vorhandenes api.bind wird beim Laden weiterhin
+	// übernommen, sofern http.bind nicht ausdrücklich angegeben ist.
+	Bind           string         `json:"bind,omitempty"`
 	APIKey         string         `json:"api_key,omitempty"` // ältere, direkte Schlüsselangabe
 	TLSCert        string         `json:"tls_cert,omitempty"`
 	TLSKey         string         `json:"tls_key,omitempty"`
@@ -197,9 +216,13 @@ func (c *Config) TrustedKeyEntries() ([]string, error) {
 	return src.Entries, nil
 }
 
+// defaultHTTPBind ist die Standard-Bind-Adresse des gemeinsamen HTTP-Listeners.
+// Sie ist absichtlich auf localhost beschränkt, damit weder API noch
+// Timer-Kalender ungeschützt im Netz erreichbar sind.
+const defaultHTTPBind = "127.0.0.1:49180"
+
 // DefaultConfig liefert die Standardwerte. Die Bind-Adresse ist absichtlich
-// auf localhost beschränkt, damit ein API-Server nicht ungeschützt im Netz
-// erreichbar ist.
+// auf localhost beschränkt.
 func DefaultConfig() Config {
 	return Config{
 		ShutdownTimeout: 30000,
@@ -207,9 +230,14 @@ func DefaultConfig() Config {
 		Log: LogConfig{
 			Level: "info",
 		},
+		HTTP: HTTPConfig{
+			Bind: defaultHTTPBind,
+		},
+		Calendar: CalendarConfig{
+			Enabled: false,
+		},
 		API: APIConfig{
 			Enabled:        false,
-			Bind:           "127.0.0.1:49180",
 			AllowedMethods: []string{"GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"},
 			MaxBodyBytes:   1 << 20,
 			// Lesen bleibt standardmäßig erlaubt; die Dienststeuerung ist
@@ -218,6 +246,28 @@ func DefaultConfig() Config {
 		},
 		Timers: TimerConfig{MaxConcurrent: 4},
 	}
+}
+
+// EffectiveHTTPBind liefert die tatsächlich verwendete Bind-Adresse des
+// gemeinsamen HTTP-Listeners. Neue Konfigurationen verwenden http.bind; zur
+// Rückwärtskompatibilität wird ein gesetztes api.bind übernommen, solange
+// http.bind nicht ausdrücklich abweicht.
+func (c *Config) EffectiveHTTPBind() string {
+	if c == nil {
+		return defaultHTTPBind
+	}
+	httpBind := strings.TrimSpace(c.HTTP.Bind)
+	legacyBind := strings.TrimSpace(c.API.Bind)
+	if httpBind != "" && httpBind != defaultHTTPBind {
+		return httpBind
+	}
+	if legacyBind != "" {
+		return legacyBind
+	}
+	if httpBind != "" {
+		return httpBind
+	}
+	return defaultHTTPBind
 }
 
 // decodeConfig liest und normalisiert eine Konfigurationsdatei, ohne die
@@ -229,9 +279,32 @@ func decodeConfig(path string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Erkennen, ob http.bind ausdrücklich gesetzt wurde. Nur wenn das nicht
+	// der Fall ist, wird ein älteres api.bind als gemeinsame Bind-Adresse
+	// übernommen.
+	var presence struct {
+		HTTP *struct {
+			Bind *string `json:"bind"`
+		} `json:"http"`
+		API *struct {
+			Bind *string `json:"bind"`
+		} `json:"api"`
+	}
+	_ = json.Unmarshal(data, &presence)
 	cfg := DefaultConfig()
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return nil, fmt.Errorf("Konfiguration %s: %w", path, err)
+	}
+	// http.bind hat Vorrang. Ist es ausdrücklich gesetzt, wird ein älteres
+	// api.bind verworfen; fehlt es, wird ein vorhandenes api.bind als
+	// gemeinsame Bind-Adresse übernommen.
+	httpBindExplicit := presence.HTTP != nil && presence.HTTP.Bind != nil &&
+		strings.TrimSpace(*presence.HTTP.Bind) != ""
+	if httpBindExplicit {
+		cfg.API.Bind = ""
+	} else if legacy := strings.TrimSpace(cfg.API.Bind); legacy != "" {
+		cfg.HTTP.Bind = legacy
+		cfg.API.Bind = ""
 	}
 	cfg.applyDefaults()
 	baseDir := filepath.Dir(path)
@@ -281,8 +354,8 @@ func (c *Config) applyDefaults() {
 	if strings.TrimSpace(c.Log.Level) == "" {
 		c.Log.Level = def.Log.Level
 	}
-	if strings.TrimSpace(c.API.Bind) == "" {
-		c.API.Bind = def.API.Bind
+	if strings.TrimSpace(c.HTTP.Bind) == "" {
+		c.HTTP.Bind = def.HTTP.Bind
 	}
 	if c.API.Authentication.Enabled && strings.TrimSpace(c.API.Authentication.Type) == "" {
 		c.API.Authentication.Type = "bearer"
@@ -377,17 +450,17 @@ func (c *Config) Validate() error {
 	if err := c.Log.Rotation.Validate(); err != nil {
 		return fmt.Errorf("log.rotation: %w", err)
 	}
-	if strings.TrimSpace(c.API.Bind) != "" {
-		host, _, err := net.SplitHostPort(c.API.Bind)
+	if bind := strings.TrimSpace(c.EffectiveHTTPBind()); bind != "" {
+		hostPart, _, err := net.SplitHostPort(bind)
 		if err != nil {
-			return fmt.Errorf("api.bind %q ist keine gültige Adresse host:port: %w", c.API.Bind, err)
+			return fmt.Errorf("http.bind %q ist keine gültige Adresse host:port: %w", bind, err)
 		}
-		if c.API.Enabled && !c.API.Authentication.Enabled && strings.TrimSpace(c.API.APIKey) == "" {
-			ip := net.ParseIP(strings.Trim(host, "[]"))
-			loopback := strings.EqualFold(host, "localhost") || (ip != nil && ip.IsLoopback())
-			if !loopback {
-				return errors.New("api.bind: eine erreichbare HTTP-API benötigt Authentifizierung; api.authentication.enabled aktivieren oder ausschließlich an localhost binden")
-			}
+		loopback := isLoopbackHost(hostPart)
+		if c.Calendar.Enabled && !loopback {
+			return errors.New("http.bind: der Timer-Kalender ist ausschließlich an Loopback-Adressen freigegeben; für Netzwerkzugriff ist ein vorgeschalteter zugriffsgeschützter Proxy zu verwenden")
+		}
+		if c.API.Enabled && !c.API.Authentication.Enabled && strings.TrimSpace(c.API.APIKey) == "" && !loopback {
+			return errors.New("http.bind: eine erreichbare HTTP-API benötigt Authentifizierung; api.authentication.enabled aktivieren oder ausschließlich an localhost binden")
 		}
 	}
 	for _, m := range c.API.AllowedMethods {
@@ -474,6 +547,16 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("signing.trusted_keys: %w", err)
 	}
 	return nil
+}
+
+// isLoopbackHost meldet, ob der Host-Teil einer Bind-Adresse ausschließlich
+// lokale Verbindungen zulässt.
+func isLoopbackHost(hostPart string) bool {
+	if strings.EqualFold(strings.TrimSpace(hostPart), "localhost") {
+		return true
+	}
+	ip := net.ParseIP(strings.Trim(strings.TrimSpace(hostPart), "[]"))
+	return ip != nil && ip.IsLoopback()
 }
 
 // NewLogger erstellt den Logger aus der Konfiguration.

@@ -8,6 +8,7 @@ import (
 
 	"vbx-core/host"
 	"vbxd/logging"
+	"vbxd/timercalendar"
 )
 
 // ErrAPIUnavailable meldet, dass keine HTTP-API-Implementierung installiert
@@ -39,6 +40,17 @@ type APIServerConfig struct {
 	// HealthCheck liefert den Betriebszustand des Dienstes. nil bedeutet
 	// betriebsbereit.
 	HealthCheck func() (ok bool, reason string)
+	// TimerCalendar liefert eine lesende Momentaufnahme der registrierten
+	// Timer dieses Dienstes für die Kalenderansicht unter /timer. nil bedeutet:
+	// keine Timer. Die Funktion darf Timer weder starten noch verändern.
+	TimerCalendar func() []timercalendar.Timer
+	// CalendarEnabled aktiviert die Timer-Kalenderroute /timer unabhängig von
+	// der programmatischen API.
+	CalendarEnabled bool
+	// APIActive meldet, ob die API-Routen (einschließlich /health und API
+	// Explorer) aktuell freigegeben sind. nil bedeutet: aktiv (direkte
+	// Serververwendung in Tests).
+	APIActive func() bool
 	// Handler führt die zu einer Route gehörende VBX-Prozedur aus.
 	Handler func(host.APIRequest, string) host.APIResponse
 }

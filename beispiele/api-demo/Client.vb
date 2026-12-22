@@ -13,7 +13,7 @@
 
 #use api,json,map,string
 
-' Adresse aus vbxd.json (api.bind)
+' Adresse aus vbxd.json (http.bind)
 Dim baseUrl = "http://127.0.0.1:49180"
 
 ' Bei aktivierter Authentifizierung hier den API-Schlüssel eintragen.

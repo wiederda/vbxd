@@ -4,6 +4,8 @@
 /data/
 /logs/
 /data/
+/Aufträge/
+/beispiele/
 *.json
 !/deploy/vbxd/vbxd.json
 !/beispiele/vbxd-demo/vbxd.json

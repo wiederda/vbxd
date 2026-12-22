@@ -21,8 +21,9 @@ replace vbx-core => ../vbx-core
 
 - `cmd/vbxd` – Einstiegspunkt (Dienstverwaltung, API-Schlüssel, Token)
 - `*.go` – Runtime, Konfiguration, Lebenszyklus, Timer, Signaturprüfung
-- `api` – HTTP-API und Explorer
-- `apibridge` – Verbindung zwischen Runtime und API
+- `api` - HTTP-API, Explorer und Timer-Kalender
+- `apibridge` - Verbindung zwischen Runtime und API
+- `timercalendar` - Berechnung der geplanten Timer-Ausführungstage für den Kalender
 - `service`, `servicecmd` – Dienstintegration und CLI
 - `logging`, `configsize`, `cli`
 - `docs/VBXD.md` – technische Dokumentation

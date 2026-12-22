@@ -144,9 +144,11 @@ Die Demo läuft zunächst ohne Token, ist aber nur an `127.0.0.1` gebunden.
 Für einen Bearer-Token die Konfiguration anpassen:
 
 ```json
+"http": {
+  "bind": "127.0.0.1:49180"
+},
 "api": {
   "enabled": true,
-  "bind": "127.0.0.1:49180",
   "authentication": {
     "enabled": true,
     "type": "bearer",
@@ -191,8 +193,9 @@ Die Beispieldateien und die Protokolldatei bleiben erhalten.
 
 - Die Routen sind rein lesend. `GET` verändert weder Dateien noch
   Systemzustand.
-- `api.bind` ist bewusst auf `127.0.0.1` beschränkt. Für Zugriffe aus dem
+- `http.bind` ist bewusst auf `127.0.0.1` beschränkt. Für Zugriffe aus dem
   Netzwerk eine andere Adresse konfigurieren und Authentifizierung sowie
-  Firewall-Regeln aktivieren.
+  Firewall-Regeln aktivieren; ein aktivierter Timer-Kalender bleibt auf
+  Loopback-Adressen beschränkt.
 - `Try/Catch` wird im Dienst-Build derzeit nicht unterstützt. Fehlerwerte
   werden deshalb direkt mit `IsError(...)` geprüft.

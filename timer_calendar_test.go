@@ -13,9 +13,9 @@ import (
 
 // Die Tests in dieser Datei prüfen die zusätzlichen Timer-Arten:
 // timer.StartOnce (einmalig nach Verzögerung), timer.StartWeekly (wöchentlich
-// an einem Wochentag) und timer.StartMonthly (monatlich an einem Monatstag).
-// Dazu gehören Zeitplanberechnung, Laufzeit-API, End-to-End-Auslösung und
-// sauberes Beenden.
+// an einem Wochentag), timer.StartMonthly (monatlich an einem Monatstag) und
+// timer.StartMonthlyWeekday (am n-ten Wochentag im Monat). Dazu gehören
+// Zeitplanberechnung, Laufzeit-API, End-to-End-Auslösung und sauberes Beenden.
 
 func TestNextWeeklyRun(t *testing.T) {
 	loc, err := time.LoadLocation("Europe/Berlin")
@@ -155,6 +155,94 @@ func TestNextMonthlyRun(t *testing.T) {
 	}
 }
 
+func TestNextMonthlyWeekdayRun(t *testing.T) {
+	loc, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Skipf("Zeitzone nicht verfügbar: %v", err)
+	}
+	cases := []struct {
+		name    string
+		now     time.Time
+		nth     int
+		weekday int
+		hour    int
+		minute  int
+		want    string
+	}{
+		{
+			name: "erster Sonntag im Monat",
+			now:  time.Date(2026, 6, 1, 0, 0, 0, 0, loc), // Montag
+			nth:  1, weekday: 7, hour: 8,
+			want: "2026-06-07 08:00",
+		},
+		{
+			name: "zweiter Samstag im Monat",
+			now:  time.Date(2026, 6, 1, 0, 0, 0, 0, loc),
+			nth:  2, weekday: 6, hour: 2,
+			want: "2026-06-13 02:00",
+		},
+		{
+			name: "letzter Freitag im Monat",
+			now:  time.Date(2026, 6, 1, 0, 0, 0, 0, loc),
+			nth:  -1, weekday: 5, hour: 22,
+			want: "2026-06-26 22:00",
+		},
+		{
+			name: "zweitletzter Samstag im Monat",
+			now:  time.Date(2026, 6, 1, 0, 0, 0, 0, loc),
+			nth:  -2, weekday: 6, hour: 2,
+			want: "2026-06-20 02:00",
+		},
+		{
+			name: "genau zum Termin: Folgemonat",
+			now:  time.Date(2026, 6, 7, 8, 0, 0, 0, loc),
+			nth:  1, weekday: 7, hour: 8,
+			want: "2026-07-05 08:00",
+		},
+		{
+			name: "erster Sonntag bereits vorbei: Folgemonat",
+			now:  time.Date(2026, 6, 10, 7, 0, 0, 0, loc),
+			nth:  1, weekday: 7, hour: 8,
+			want: "2026-07-05 08:00",
+		},
+		{
+			name: "fünfter Freitag überspringt Juni, nicht Juli",
+			now:  time.Date(2026, 6, 1, 0, 0, 0, 0, loc),
+			nth:  5, weekday: 5, hour: 6,
+			want: "2026-07-31 06:00",
+		},
+		{
+			name: "fünfter Freitag nach Termin: nächster passender Monat",
+			now:  time.Date(2026, 7, 31, 7, 0, 0, 0, loc),
+			nth:  5, weekday: 5, hour: 6,
+			want: "2026-10-30 06:00",
+		},
+		{
+			name: "Jahreswechsel",
+			now:  time.Date(2026, 12, 27, 9, 0, 0, 0, loc), // letzter Sonntag 2026 vorbei
+			nth:  -1, weekday: 7, hour: 8,
+			want: "2027-01-31 08:00",
+		},
+		{
+			name: "Sommerzeitbeginn: nicht existierende Uhrzeit",
+			now:  time.Date(2026, 3, 28, 20, 0, 0, 0, loc),
+			nth:  -1, weekday: 7, hour: 2, minute: 30,
+			want: "2026-03-29 03:30",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := nextMonthlyWeekdayRun(tc.now, tc.nth, tc.weekday, tc.hour, tc.minute, loc)
+			if formatted := got.In(loc).Format("2006-01-02 15:04"); formatted != tc.want {
+				t.Fatalf("nächster Lauf = %s, erwartet %s", formatted, tc.want)
+			}
+			if !got.After(tc.now) {
+				t.Fatalf("Lauf %s liegt nicht nach %s", got, tc.now)
+			}
+		})
+	}
+}
+
 // TestOnceWeeklyMonthlyTimerAPI prüft die Timerverwaltung für einmalige,
 // wöchentliche und monatliche Timer ohne laufende Auslösung.
 func TestOnceWeeklyMonthlyTimerAPI(t *testing.T) {
@@ -221,6 +309,33 @@ func TestOnceWeeklyMonthlyTimerAPI(t *testing.T) {
 		t.Fatal("Intervall ließ sich für einen monatlichen Timer setzen")
 	}
 
+	// Monatlich am n-ten Wochentag.
+	if err := rt.TimerStartMonthlyWeekday("mweekday", -1, 5, 22, 0); err != nil {
+		t.Fatalf("TimerStartMonthlyWeekday: %v", err)
+	}
+	nth, weekday, hour, minute, err := rt.TimerMonthlyWeekday("mweekday")
+	if err != nil || nth != -1 || weekday != 5 || hour != 22 || minute != 0 {
+		t.Fatalf("TimerMonthlyWeekday = %d %d %d:%d, %v", nth, weekday, hour, minute, err)
+	}
+	if _, err := rt.TimerInterval("mweekday"); err == nil {
+		t.Fatal("monatlicher Wochentags-Timer meldet ein Intervall")
+	}
+	if err := rt.TimerSetInterval("mweekday", time.Second); err == nil {
+		t.Fatal("Intervall ließ sich für einen monatlichen Wochentags-Timer setzen")
+	}
+	if _, _, _, err := rt.TimerMonthly("mweekday"); err == nil {
+		t.Fatal("TimerMonthly akzeptierte einen monatlichen Wochentags-Timer")
+	}
+	if err := rt.TimerStop("mweekday"); err != nil {
+		t.Fatalf("TimerStop(mweekday): %v", err)
+	}
+	if err := rt.TimerRestart("mweekday"); err != nil {
+		t.Fatalf("TimerRestart(mweekday): %v", err)
+	}
+	if nth, weekday, hour, minute, err := rt.TimerMonthlyWeekday("mweekday"); err != nil || nth != -1 || weekday != 5 || hour != 22 || minute != 0 {
+		t.Fatalf("Zeitplan nach Restart = %d %d %d:%d, %v", nth, weekday, hour, minute, err)
+	}
+
 	// Erneuter Start mit anderem Typ ersetzt den Zeitplan.
 	if err := rt.TimerStartWeekly("monthly", 7, 9, 30); err != nil {
 		t.Fatalf("TimerStartWeekly (ersetzt monthly): %v", err)
@@ -242,6 +357,24 @@ func TestOnceWeeklyMonthlyTimerAPI(t *testing.T) {
 		if err := rt.TimerStartMonthly("falsch", day, 6, 0); err == nil {
 			t.Fatalf("Monatstag %d wurde angenommen", day)
 		}
+	}
+	for _, nth := range []int{0, 6, -6} {
+		if err := rt.TimerStartMonthlyWeekday("falsch", nth, 7, 8, 0); err == nil {
+			t.Fatalf("Wochentag im Monat %d wurde angenommen", nth)
+		}
+	}
+	for _, weekday := range []int{0, -1, 8} {
+		if err := rt.TimerStartMonthlyWeekday("falsch", 1, weekday, 8, 0); err == nil {
+			t.Fatalf("Wochentag %d (monatlich) wurde angenommen", weekday)
+		}
+	}
+	for _, tc := range []struct{ hour, minute int }{{24, 0}, {-1, 0}, {0, 60}, {0, -1}} {
+		if err := rt.TimerStartMonthlyWeekday("falsch", 1, 7, tc.hour, tc.minute); err == nil {
+			t.Fatalf("monatlich/Wochentag: Uhrzeit %02d:%02d wurde angenommen", tc.hour, tc.minute)
+		}
+	}
+	if err := rt.TimerStartMonthlyWeekday("", 1, 7, 8, 0); err == nil {
+		t.Fatal("leerer Name (monatlich/Wochentag) wurde angenommen")
 	}
 	for _, tc := range []struct{ hour, minute int }{{24, 0}, {-1, 0}, {0, 60}, {0, -1}} {
 		if err := rt.TimerStartDaily("falsch", tc.hour, tc.minute); err == nil {
@@ -282,6 +415,7 @@ Sub OnStart()
     timer.StartOnce("once", 80)
     timer.StartWeekly("weekly", "Montag", "08:00")
     timer.StartMonthly("monthly", 1, "06:00")
+    timer.StartMonthlyWeekday("mweekday", -1, "Friday", "22:00")
 End Sub
 
 Sub OnTimer_once()
@@ -296,10 +430,14 @@ Sub OnTimer_monthly()
     file.AppendLine("%s", "monthly")
 End Sub
 
+Sub OnTimer_mweekday()
+    file.AppendLine("%s", "mweekday")
+End Sub
+
 Sub OnStop()
     timer.StopAll()
 End Sub
-`, out, out, out)
+`, out, out, out, out)
 
 	program := buildProgram(t, src)
 	cfg := testConfig()
@@ -312,7 +450,7 @@ End Sub
 	if err != nil {
 		t.Fatal(err)
 	}
-	var weeklyCalls, monthlyCalls atomic.Int32
+	var weeklyCalls, monthlyCalls, mweekdayCalls atomic.Int32
 	rt.nextWeekly = func(now time.Time, weekday, hour, minute int) time.Time {
 		if weeklyCalls.Add(1) == 1 {
 			return now.Add(150 * time.Millisecond)
@@ -321,6 +459,12 @@ End Sub
 	}
 	rt.nextMonthly = func(now time.Time, day, hour, minute int) time.Time {
 		if monthlyCalls.Add(1) == 1 {
+			return now.Add(150 * time.Millisecond)
+		}
+		return now.AddDate(1, 0, 0)
+	}
+	rt.nextMonthlyWeekday = func(now time.Time, nth, weekday, hour, minute int) time.Time {
+		if mweekdayCalls.Add(1) == 1 {
 			return now.Add(150 * time.Millisecond)
 		}
 		return now.AddDate(1, 0, 0)
@@ -334,14 +478,15 @@ End Sub
 		return err == nil &&
 			strings.Count(string(data), "once") == 1 &&
 			strings.Count(string(data), "weekly") == 1 &&
-			strings.Count(string(data), "monthly") == 1
+			strings.Count(string(data), "monthly") == 1 &&
+			strings.Count(string(data), "mweekday") == 1
 	})
 	time.Sleep(350 * time.Millisecond)
 	data, err := os.ReadFile(out)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, event := range []string{"once", "weekly", "monthly"} {
+	for _, event := range []string{"once", "weekly", "monthly", "mweekday"} {
 		if got := strings.Count(string(data), event); got != 1 {
 			t.Fatalf("Timer '%s' lief %d-mal, erwartet 1 (%q)", event, got, data)
 		}

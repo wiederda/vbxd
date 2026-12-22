@@ -17,9 +17,12 @@
     }
   },
 
+  "http": {
+    "bind": "0.0.0.0:8080"
+  },
+
   "api": {
     "enabled": true,
-    "bind": "0.0.0.0:8080",
     "authentication": {
       "enabled": true,
       "type": "bearer",

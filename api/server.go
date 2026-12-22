@@ -21,9 +21,11 @@ import (
 	"time"
 
 	"vbx-core/host"
+	"vbxd/timercalendar"
 )
 
-// Config ist die Serverkonfiguration (aus vbxd.Config.API).
+// Config ist die Serverkonfiguration; die Runtime setzt sie aus vbxd.Config
+// zusammen (gemeinsame HTTP-Adresse http.bind, API- und Kalenderfreigaben).
 type Config struct {
 	Bind           string
 	APIKey         string
@@ -50,6 +52,16 @@ type Config struct {
 	// betriebsbereit. Bei false wird notok mit HTTP 503 und optional reason
 	// geliefert.
 	HealthCheck func() (ok bool, reason string)
+	// TimerCalendar liefert eine lesende Momentaufnahme der registrierten
+	// Timer dieses Dienstes. nil bedeutet: keine Timer.
+	TimerCalendar func() []timercalendar.Timer
+	// CalendarEnabled aktiviert die Timer-Kalenderroute /timer unabhängig von
+	// der programmatischen API.
+	CalendarEnabled bool
+	// APIActive meldet, ob die API-Routen (einschließlich /health und API
+	// Explorer) freigegeben sind. nil bedeutet: aktiv (direkte
+	// Serververwendung in Tests).
+	APIActive func() bool
 }
 
 // Logger ist die minimale Protokollschnittstelle.
@@ -67,10 +79,20 @@ const HealthPath = "/health"
 // Explorers. Die Route kann nicht durch die VBB überschrieben werden.
 const ExplorerPath = "/"
 
+// TimerPath ist der Pfad der automatisch von VBXD registrierten
+// Timer-Kalenderansicht. Die Route kann nicht durch die VBB überschrieben
+// werden.
+const TimerPath = "/timer"
+
 // ErrExplorerRouteReserved meldet den Versuch, die Root-Route "/" durch eine
 // VBB-Route zu belegen. Die Route ist ausschließlich dem API Explorer
 // vorbehalten.
 var ErrExplorerRouteReserved = errors.New(`Route "/" is reserved by the VBXD API Explorer.`)
+
+// ErrTimerRouteReserved meldet den Versuch, den Pfad "/timer" durch eine
+// VBB-Route zu belegen. Die Route ist ausschließlich der VBXD-Kalenderansicht
+// vorbehalten.
+var ErrTimerRouteReserved = errors.New(`Route "/timer" is reserved by the VBXD Timer calendar.`)
 
 // RouteSource kennzeichnet die Herkunft einer Route im zentralen
 // Routenregister.
@@ -89,6 +111,7 @@ const (
 	routeVBB routeKind = iota
 	routeHealth
 	routeExplorer
+	routeTimer
 )
 
 // Route ist ein Eintrag im zentralen Routenregister. Das Register ist die
@@ -164,6 +187,18 @@ func New(cfg Config, log Logger, handler func(host.APIRequest, string) host.APIR
 		RequireAuth: true,
 		kind:        routeExplorer,
 	})
+	// Die Timer-Kalenderansicht ist eine unabhängig von der API aktivierbare
+	// interne Systemroute. Sie unterliegt nicht der API-Authentifizierung und
+	// nicht api.permissions.read, sondern der gemeinsamen Transportprüfung
+	// (Bind-Adresse/OnAccess) und eigenen Sicherheitsheadern.
+	s.routes = append(s.routes, Route{
+		Method:      http.MethodGet,
+		Path:        TimerPath,
+		Handler:     "Timer-Kalender",
+		Source:      SourceVBXD,
+		RequireAuth: false,
+		kind:        routeTimer,
+	})
 	return s
 }
 
@@ -189,6 +224,10 @@ func (s *Server) Route(method, path, handlerName string, requireAuth bool) error
 	if len(splitPath(path)) == 0 {
 		return ErrExplorerRouteReserved
 	}
+	// Der Pfad /timer ist exklusiv der VBXD-Kalenderansicht vorbehalten.
+	if isTimerPath(path) {
+		return ErrTimerRouteReserved
+	}
 	if method != "*" {
 		if !s.methodAllowed(method) {
 			return fmt.Errorf("Methode %s ist nicht erlaubt", method)
@@ -200,6 +239,9 @@ func (s *Server) Route(method, path, handlerName string, requireAuth bool) error
 		if s.routes[i].Method == method && s.routes[i].Path == path {
 			if s.routes[i].kind == routeExplorer && s.routes[i].Source == SourceVBXD {
 				return ErrExplorerRouteReserved
+			}
+			if s.routes[i].kind == routeTimer && s.routes[i].Source == SourceVBXD {
+				return ErrTimerRouteReserved
 			}
 			if s.routes[i].kind != routeHealth || s.routes[i].Source != SourceVBXD {
 				return fmt.Errorf("Route %s %s ist bereits registriert", method, path)
@@ -370,15 +412,28 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if !s.authorized(r, route) {
-		w.Header().Set("WWW-Authenticate", `Bearer realm="vbxd"`)
-		http.Error(w, "nicht autorisiert", http.StatusUnauthorized)
+	// API- und Kalenderfunktionen sind unabhängig voneinander aktivierbar.
+	// Nicht aktivierte Routen bleiben unsichtbar (404), auch wenn das
+	// Routenregister sie für eine spätere Aktivierung vorhält.
+	if !s.routeEnabled(route) {
+		http.NotFound(w, r)
 		return
 	}
-	if isReadMethod(r.Method) && !s.readAllowed() {
-		s.log.Logf(host.LevelDebug, "API-Zugriff verweigert: Leseberechtigung fehlt (api.permissions.read)")
-		http.Error(w, "Leseberechtigung fehlt", http.StatusForbidden)
-		return
+	// Die Timer-Kalenderroute ist ausdrücklich von der API-Authentifizierung
+	// und von api.permissions.read getrennt. Sie ist ausschließlich lesend,
+	// nutzt die gemeinsame Transportprüfung (Bind/OnAccess) und liefert
+	// statische, eingebettete Ressourcen mit eigenen Sicherheitsheadern aus.
+	if route.kind != routeTimer {
+		if !s.authorized(r, route) {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="vbxd"`)
+			http.Error(w, "nicht autorisiert", http.StatusUnauthorized)
+			return
+		}
+		if isReadMethod(r.Method) && !s.readAllowed() {
+			s.log.Logf(host.LevelDebug, "API-Zugriff verweigert: Leseberechtigung fehlt (api.permissions.read)")
+			http.Error(w, "Leseberechtigung fehlt", http.StatusForbidden)
+			return
+		}
 	}
 	switch route.kind {
 	case routeHealth:
@@ -386,6 +441,9 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case routeExplorer:
 		s.serveExplorer(w, r)
+		return
+	case routeTimer:
+		s.serveTimer(w, r)
 		return
 	}
 
@@ -490,6 +548,26 @@ func formatHealthUptime(d time.Duration) string {
 		return fmt.Sprintf("%dm %ds", minutes, seconds)
 	default:
 		return fmt.Sprintf("%ds", seconds)
+	}
+}
+
+// apiActive meldet, ob die API-Routen aktuell freigegeben sind. Ohne
+// ausdrückliche Funktion gilt die API als aktiv, damit ein direkt erzeugter
+// Server in Tests wie bisher verwendbar bleibt.
+func (s *Server) apiActive() bool {
+	return s.cfg.APIActive == nil || s.cfg.APIActive()
+}
+
+// routeEnabled steuert die Sichtbarkeit einer Route anhand der unabhängig
+// aktivierbaren Funktionen Kalender und API.
+func (s *Server) routeEnabled(route Route) bool {
+	switch route.kind {
+	case routeTimer:
+		return s.cfg.CalendarEnabled
+	case routeHealth, routeExplorer, routeVBB:
+		return s.apiActive()
+	default:
+		return false
 	}
 }
 
@@ -666,4 +744,11 @@ func splitPath(p string) []string {
 		return nil
 	}
 	return strings.Split(p, "/")
+}
+
+// isTimerPath meldet, ob der Pfad den reservierten Timer-Kalenderpfad
+// bezeichnet, unabhängig von überzähligen Schrägstrichen am Rand.
+func isTimerPath(path string) bool {
+	segments := splitPath(path)
+	return len(segments) == 1 && segments[0] == "timer"
 }

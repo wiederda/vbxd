@@ -21,6 +21,8 @@ func TestConfigRoundTrip(t *testing.T) {
 	cfg.DisplayName = "Mein Dienst"
 	cfg.Program = program
 	cfg.ShutdownTimeout = 12345
+	cfg.HTTP.Bind = "127.0.0.1:49181"
+	cfg.Calendar.Enabled = true
 	cfg.API.APIKey = "key"
 	cfg.Log.Level = "debug"
 
@@ -41,8 +43,14 @@ func TestConfigRoundTrip(t *testing.T) {
 	if loaded.API.APIKey != "key" {
 		t.Fatalf("api_key fehlt")
 	}
-	if loaded.API.Bind != "127.0.0.1:49180" {
-		t.Fatalf("Standard-Bind nicht gesetzt: %q", loaded.API.Bind)
+	if loaded.HTTP.Bind != "127.0.0.1:49181" {
+		t.Fatalf("http.bind nicht übernommen: %q", loaded.HTTP.Bind)
+	}
+	if !loaded.Calendar.Enabled {
+		t.Fatal("calendar.enabled nicht übernommen")
+	}
+	if loaded.API.Bind != "" {
+		t.Fatalf("veraltetes api.bind unerwartet gesetzt: %q", loaded.API.Bind)
 	}
 }
 
@@ -71,11 +79,11 @@ func TestConfigDefaultsAndValidation(t *testing.T) {
 		t.Fatalf("Log-Standard: %+v", cfg.Log)
 	}
 
-	cfg.API.Bind = "kaputt"
+	cfg.HTTP.Bind = "kaputt"
 	if err := cfg.Validate(); err == nil {
 		t.Fatal("ungültige Bind-Adresse akzeptiert")
 	}
-	cfg.API.Bind = "127.0.0.1:0"
+	cfg.HTTP.Bind = "127.0.0.1:0"
 	cfg.API.TLSCert = "nur-cert"
 	if err := cfg.Validate(); err == nil {
 		t.Fatal("einseitige TLS-Konfiguration akzeptiert")
@@ -104,9 +112,14 @@ func TestSpecConfigShape(t *testing.T) {
       "max_files": 10
     }
   },
+  "http": {
+    "bind": "127.0.0.1:49180"
+  },
+  "calendar": {
+    "enabled": true
+  },
   "api": {
     "enabled": true,
-    "bind": "127.0.0.1:49180",
     "authentication": {
       "enabled": true,
       "type": "bearer",
@@ -135,6 +148,12 @@ func TestSpecConfigShape(t *testing.T) {
 	if cfg.API.Authentication.Key != `HKCU\Software\VBX\Services\DemoDienst\ApiKey` {
 		t.Fatalf("api_key: %q", cfg.API.Authentication.Key)
 	}
+	if cfg.HTTP.Bind != "127.0.0.1:49180" || cfg.EffectiveHTTPBind() != "127.0.0.1:49180" {
+		t.Fatalf("http.bind: %q / %q", cfg.HTTP.Bind, cfg.EffectiveHTTPBind())
+	}
+	if !cfg.Calendar.Enabled {
+		t.Fatal("calendar.enabled nicht geladen")
+	}
 	if cfg.Program != filepath.Join(dir, "DemoDienst.vbb") {
 		t.Fatalf("program: %q", cfg.Program)
 	}
@@ -143,11 +162,103 @@ func TestSpecConfigShape(t *testing.T) {
 	}
 }
 
-func TestAPIDefaultBind(t *testing.T) {
-	// Die API bindet standardmäßig ausschließlich an localhost.
-	if got := DefaultConfig().API.Bind; got != "127.0.0.1:49180" {
-		t.Fatalf("Standard-Bind = %q, erwartet 127.0.0.1:49180", got)
+func TestHTTPDefaultBind(t *testing.T) {
+	// Der gemeinsame HTTP-Listener bindet standardmäßig ausschließlich an
+	// localhost.
+	def := DefaultConfig()
+	if got := def.HTTP.Bind; got != "127.0.0.1:49180" {
+		t.Fatalf("http.bind = %q, erwartet 127.0.0.1:49180", got)
 	}
+	if got := def.EffectiveHTTPBind(); got != "127.0.0.1:49180" {
+		t.Fatalf("EffectiveHTTPBind = %q", got)
+	}
+	if def.Calendar.Enabled {
+		t.Fatal("calendar.enabled muss standardmäßig false sein")
+	}
+}
+
+func TestHTTPBindCompatibilityAndCalendarValidation(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "p.vbb"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, body string) (*Config, error) {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		content := fmt.Sprintf(`{"name":"x","program":"p.vbb",%s,%s}`, signingFragment(), body)
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return LoadConfig(path)
+	}
+
+	t.Run("http.bind wins over legacy api.bind", func(t *testing.T) {
+		cfg, err := write("both.json", `"http":{"bind":"127.0.0.1:41001"},"api":{"enabled":false,"bind":"127.0.0.1:41002"}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.HTTP.Bind != "127.0.0.1:41001" || cfg.EffectiveHTTPBind() != "127.0.0.1:41001" {
+			t.Fatalf("http.bind = %q / %q", cfg.HTTP.Bind, cfg.EffectiveHTTPBind())
+		}
+		if cfg.API.Bind != "" {
+			t.Fatalf("legacy api.bind nicht verworfen: %q", cfg.API.Bind)
+		}
+		// Auch ein ausdrücklich auf den Standardwert gesetztes http.bind
+		// gewinnt gegen ein veraltetes api.bind.
+		cfg, err = write("both-default.json", `"http":{"bind":"127.0.0.1:49180"},"api":{"bind":"127.0.0.1:41009"}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.EffectiveHTTPBind() != "127.0.0.1:49180" || cfg.API.Bind != "" {
+			t.Fatalf("Standard-http.bind gegen api.bind: %q / %q", cfg.EffectiveHTTPBind(), cfg.API.Bind)
+		}
+	})
+
+	t.Run("legacy api.bind is migrated", func(t *testing.T) {
+		cfg, err := write("legacy.json", `"api":{"enabled":true,"bind":"127.0.0.1:41003","api_key":"k"}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.HTTP.Bind != "127.0.0.1:41003" || cfg.EffectiveHTTPBind() != "127.0.0.1:41003" {
+			t.Fatalf("legacy Bind nicht übernommen: %q / %q", cfg.HTTP.Bind, cfg.EffectiveHTTPBind())
+		}
+		if cfg.API.Bind != "" {
+			t.Fatalf("legacy api.bind nicht normalisiert: %q", cfg.API.Bind)
+		}
+		path := filepath.Join(dir, "legacy-saved.json")
+		if err := cfg.Save(path); err != nil {
+			t.Fatal(err)
+		}
+		reloaded, err := LoadConfig(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if reloaded.HTTP.Bind != "127.0.0.1:41003" || reloaded.API.Bind != "" {
+			t.Fatalf("gespeicherte Konfiguration: http=%q api=%q", reloaded.HTTP.Bind, reloaded.API.Bind)
+		}
+	})
+
+	t.Run("calendar requires loopback bind", func(t *testing.T) {
+		if _, err := write("cal-remote.json", `"http":{"bind":"0.0.0.0:41004"},"calendar":{"enabled":true}`); err == nil || !strings.Contains(err.Error(), "Loopback") {
+			t.Fatalf("Kalender an Nicht-Loopback wurde nicht abgelehnt: %v", err)
+		}
+		if _, err := write("cal-local.json", `"http":{"bind":"127.0.0.1:41005"},"calendar":{"enabled":true}`); err != nil {
+			t.Fatalf("Kalender an Loopback abgelehnt: %v", err)
+		}
+		if _, err := write("cal-ipv6.json", `"http":{"bind":"[::1]:41006"},"calendar":{"enabled":true}`); err != nil {
+			t.Fatalf("Kalender an IPv6-Loopback abgelehnt: %v", err)
+		}
+	})
+
+	t.Run("api requires authentication for remote bind", func(t *testing.T) {
+		if _, err := write("api-remote.json", `"http":{"bind":"0.0.0.0:41007"},"api":{"enabled":true}`); err == nil || !strings.Contains(err.Error(), "Authentifizierung") {
+			t.Fatalf("API an Nicht-Loopback ohne Authentifizierung wurde nicht abgelehnt: %v", err)
+		}
+		// Beide Funktionen deaktiviert: keine Einschränkung an die Adresse.
+		if _, err := write("off-remote.json", `"http":{"bind":"0.0.0.0:41008"}`); err != nil {
+			t.Fatalf("deaktivierte Funktionen mit Remote-Bind abgelehnt: %v", err)
+		}
+	})
 }
 
 func TestAPIPermissionsConfig(t *testing.T) {

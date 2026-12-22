@@ -12,9 +12,11 @@
     "level": "info",
     "file": "VBXD-Testdienst.log"
   },
+  "http": {
+    "bind": "127.0.0.1:49181"
+  },
   "api": {
     "enabled": true,
-    "bind": "127.0.0.1:49181",
     "authentication": {
       "enabled": false,
       "type": "bearer",

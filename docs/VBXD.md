@@ -68,11 +68,12 @@ ausgeführt und der Start gilt als fehlgeschlagen.
 | `OnContinue` | Optional | Reaktion auf das Fortsetzen des Dienstes |
 
 Der Dienst meldet den Start erst als erfolgreich, wenn `OnStart` ohne Fehler
-zurückgekehrt ist. Beim Beenden wird zuerst die API gestoppt, danach werden
-keine neuen Timer mehr ausgelöst. Laufende Timer-Rückrufe werden bis zum
-verbleibenden `shutdown_timeout` abgewartet. Erst danach folgen `OnShutdown`
-(nur beim Systemshutdown) und `OnStop`. Alle Aufrufe sind durch
-`shutdown_timeout` begrenzt.
+zurückgekehrt ist. Beim Beenden wird zuerst der gemeinsame HTTP-Listener
+(API und gegebenenfalls Timer-Kalender) gestoppt, danach werden keine neuen
+Timer mehr ausgelöst. Laufende Timer-Rückrufe werden bis zum verbleibenden
+`shutdown_timeout` abgewartet. Erst danach folgen `OnShutdown` (nur beim
+Systemshutdown) und `OnStop`. Alle Aufrufe sind durch `shutdown_timeout`
+begrenzt.
 
 ### 3.1 Timer und Dienstisolation
 
@@ -101,9 +102,10 @@ Timer-Namen werden ohne Beachtung der Groß-/Kleinschreibung verglichen. Bereits
 beim Bauen prüft `vbxc build` im Service-Modus die Eindeutigkeit der Namen
 sowie die Zuordnung zwischen `OnStart` und `OnStop`; ein Verstoß verhindert die
 VBB-Datei. Das gilt für `timer.Start`, `timer.StartOnce`, `timer.StartDaily`,
-`timer.StartWeekly` und `timer.StartMonthly`. Dynamische Timer-Namen werden
-abgelehnt, weil sie sich nicht statisch prüfen lassen. Uhrzeiten,
-Wochentage und Monatstage der kalendergesteuerten Timer müssen ebenfalls
+`timer.StartWeekly`, `timer.StartMonthly` und
+`timer.StartMonthlyWeekday`. Dynamische Timer-Namen werden abgelehnt, weil sie
+sich nicht statisch prüfen lassen. Uhrzeiten, Wochentage, Monatstage und die
+Nummer des Wochentags im Monat der kalendergesteuerten Timer müssen ebenfalls
 Literale sein. `timer.StopAll()` in `OnStop` gilt als vollständige Bereinigung.
 
 #### Timer-Arten
@@ -226,6 +228,37 @@ End Sub
   findet im Folgemonat statt. Zeitumstellung und Entdopplung entsprechen den
   täglichen Timern.
 
+##### Monatliche Wochentags-Timer
+
+`timer.StartMonthlyWeekday(name, nth, weekday, "HH:MM")` löst monatlich am
+n-ten Wochentag zur lokalen Uhrzeit aus:
+
+```vb
+Sub OnStart()
+    timer.StartMonthlyWeekday("invoice", 1, "Sunday", "08:00")   ' 1. Sonntag
+    timer.StartMonthlyWeekday("maintenance", 2, "Saturday", "02:00") ' 2. Samstag
+    timer.StartMonthlyWeekday("cleanup", -1, "Friday", "22:00")  ' letzter Freitag
+End Sub
+
+Sub OnStop()
+    timer.StopAll()
+End Sub
+
+Sub OnTimer_invoice()
+    ' läuft am ersten Sonntag jedes Monats um 08:00 lokaler Serverzeit
+End Sub
+```
+
+- `nth` ist eine ganze Zahl von 1 bis 5 (n-ter Wochentag von vorn) oder von -1
+  bis -5 (n-ter Wochentag von hinten; -1 ist der letzte). `0` ist ungültig.
+- `weekday` akzeptiert wie bei `timer.StartWeekly` die Zahlen 1 (Montag) bis 7
+  (Sonntag) sowie deutsche und englische Wochentagsnamen und Abkürzungen.
+- Existiert der Termin in einem Monat nicht (z. B. der 5. Freitag), entfällt der
+  Lauf für diesen Monat; der nächste Lauf findet in einem passenden Monat statt.
+- Ein Start nach dem Termin führt im laufenden Monat zu keinem Lauf; der nächste
+  findet im Folgemonat statt. Zeitumstellung und Entdopplung entsprechen den
+  täglichen Timern.
+
 Beim Dienststopp werden wartende Timer über `timer.Stop`, `timer.StopAll` oder
 das Dienstende beendet; laufende Rückrufe unterliegen wie bisher
 `timers.max_concurrent`.
@@ -240,8 +273,20 @@ dass `timers.max_concurrent` wirkt. `vbxd/timer_daily_test.go` deckt die
 tägliche Ausführung ab: Zeitplanlogik inklusive Sommer-/Winterzeit,
 Auslösung genau einmal, Unabhängigkeit zweier täglicher Timer, ungestörte
 Intervall-Timer und sauberes Beenden. `vbxd/timer_calendar_test.go` prüft
-einmalige, wöchentliche und monatliche Timer einschließlich Monatswechsel,
-übersprungener Monatstage, Zeitumstellung, Laufzeit-API und End-to-End-Auslösung.
+einmalige, wöchentliche, monatliche und monatliche Wochentags-Timer
+einschließlich Monatswechsel, übersprungener Monatstage und -wochentage,
+Zeitumstellung, Laufzeit-API und End-to-End-Auslösung.
+
+Die geplanten Ausführungstage aller Timer-Arten für die Kalenderansicht
+berechnet das Paket `vbxd/timercalendar` aus einer lesenden Momentaufnahme der
+bestehenden Timerverwaltung. Das Paket `vbxd/api` stellt sie unter `GET /timer`
+dar (Abschnitt 7). `vbxd/timercalendar/timercalendar_test.go` und
+`vbxd/api/timer_test.go` prüfen unter anderem die Berechnung für alle
+Timer-Arten, Monats- und Jahreswechsel, nicht existierende Monatstage und
+Wochentagspositionen, mehrere Timer am selben Tag, die Farbzuordnung, die
+Tagesdetails, die Zeiträume 3/6/9 Monate und `Alle`, vergangene und künftige
+Jahre, die Navigation über Jahresgrenzen, die responsive Darstellung, die
+Sicherheitsregeln sowie die Trennung der Timer verschiedener Dienste.
 
 ## 4. Konfiguration
 
@@ -275,9 +320,16 @@ verändert.
     }
   },
 
+  "http": {
+    "bind": "127.0.0.1:49180"
+  },
+
+  "calendar": {
+    "enabled": true
+  },
+
   "api": {
     "enabled": true,
-    "bind": "127.0.0.1:49180",
     "authentication": {
       "enabled": true,
       "type": "bearer",
@@ -304,7 +356,9 @@ verändert.
 | `shutdown_timeout` | Maximale Beendigungszeit in Millisekunden |
 | `service` | Installationsvorgaben für den Betriebssystemdienst |
 | `log` | Protokollierung |
-| `api` | HTTP-API |
+| `http` | Gemeinsamer HTTP-Listener für API und Timer-Kalender (Abschnitt 4.5) |
+| `calendar` | Timer-Kalender, unabhängig von der API aktivierbar (Abschnitt 4.5) |
+| `api` | Programmatische HTTP-API |
 | `system_services` | Freigaben für die Steuerung externer Betriebssystemdienste (Abschnitt 4.3) |
 
 Reguläre Logausgaben erfolgen ausschließlich in `log.file`. Konsole und
@@ -482,6 +536,56 @@ Die früheren Felder `log.console`, `log.eventlog`, `log.max_file_size`,
 Konfigurationen müssen auf den Block `log.rotation` umgestellt werden; ohne
 diesen Block findet keine Rotation statt.
 
+### 4.5 Gemeinsamer HTTP-Listener und Timer-Kalender
+
+VBXD betreibt höchstens einen HTTP-Listener je Runtime. Er wird über `http.bind`
+an eine Adresse `host:port` gebunden; Standard ist `127.0.0.1:49180`. Für ältere
+Konfigurationen wird ein gesetztes `api.bind` beim Laden als gemeinsame
+Bind-Adresse übernommen, sofern `http.bind` nicht ausdrücklich angegeben ist.
+Beim Speichern wird ausschließlich `http.bind` geschrieben.
+
+Der Listener wird nur gestartet, wenn mindestens eine HTTP-Funktion aktiviert
+ist. `calendar.enabled` aktiviert den Timer-Kalender unabhängig von
+`api.enabled`; die VBB muss dafür nicht `api.Start()` aufrufen. Bei aktiviertem
+Kalender startet VBXD den gemeinsamen Listener nach erfolgreichem `OnStart`
+automatisch. `api.enabled` allein öffnet noch keinen Port: Die API-Routen
+werden erst durch `api.Start()` freigegeben.
+
+| `calendar.enabled` | `api.enabled` | Verhalten |
+|---|---|---|
+| `false` | `false` | Kein HTTP-Listener; keine HTTP-Routen |
+| `true` | `false` | Nur Timer-Kalender unter `GET /timer`, ohne `api.Start()` |
+| `false` | `true` | Nur API, sofern die VBB `api.Start()` aufruft |
+| `true` | `true` | Timer-Kalender und API auf demselben Listener |
+
+- `GET /timer` ist ausschließlich lesend erreichbar (`GET`, `HEAD` über die
+  GET-Route) und liefert die eingebettete Kalenderansicht. Nicht aktivierte
+  Funktionen bleiben unsichtbar: Bei deaktiviertem Kalender liefert `/timer`
+  `404`; solange die API nicht über `api.Start()` freigegeben ist, liefern
+  API-Routen, `/health` und der API Explorer `404`.
+- `api.Start()` aktiviert die API-Routen auf dem gemeinsamen Listener. Läuft
+  der Listener bereits für den Timer-Kalender, wird dieselbe Instanz genutzt
+  und kein zweiter Listener geöffnet. `api.Stop()` nimmt nur die API-Routen
+  zurück; der Listener bleibt bestehen, solange `calendar.enabled` aktiv ist.
+  Erst das Beenden des Dienstes schließt den Listener.
+- Der Timer-Kalender übernimmt die API-Authentifizierung nicht: Ein API-Token
+  ist weder erforderlich noch schädlich, und `api.permissions.read` gilt nicht
+  für `/timer`. Die optionale Transportprüfung `OnAccess(ip)` gilt dagegen für
+  den gesamten Listener und damit auch für den Kalender.
+- Weil `/timer` nicht an die API-Authentifizierung gebunden ist, darf ein
+  aktivierter Kalender ausschließlich an eine Loopback-Adresse (`localhost`,
+  `127.0.0.1` oder `::1`) binden; andere Bind-Adressen werden beim Start
+  abgelehnt. Für Zugriffe aus dem Netzwerk ist ein vorgeschalteter
+  zugriffsgeschützter Reverse Proxy erforderlich. Eine aktivierte API ohne
+  Authentifizierung unterliegt derselben Loopback-Einschränkung; mit
+  `api.authentication.enabled` oder dem Legacy-Schlüssel `api.api_key` darf
+  die API auch an eine andere Adresse binden, sofern der Kalender deaktiviert
+  ist.
+- Der Kalender und seine Ressourcen werden vollständig aus der Runtime
+  gelesen; es gibt keine zweite Timerverwaltung und keine externen
+  Abhängigkeiten. Einzelheiten zu Darstellung, Zeiträumen und Schutzregeln
+  stehen in Abschnitt 7.
+
 ## 5. Kommandozeile
 
 ```text
@@ -586,17 +690,21 @@ Voraussetzungen und Grenzen:
   keine fachlichen Meldungen. Für die Auswertung `log.file` auf
   `/var/log/vbxd/...` im beschreibbaren Named Volume setzen.
 - **API erreichbar machen.** Für Zugriff aus anderen Containern oder über die
-  Portweiterleitung `api.bind` auf `0.0.0.0:<port>` setzen und die
+  Portweiterleitung `http.bind` auf `0.0.0.0:<port>` setzen und die
   Authentifizierung aktivieren. `api.authentication.sec=true` ist nur unter
   Windows verfügbar; im Container `sec=false` mit Schlüsseldatei (z. B.
-  Docker-Volume oder Secret) verwenden.
+  Docker-Volume oder Secret) verwenden. Der Timer-Kalender darf wegen seiner
+  getrennten Zugriffsregeln nicht an eine Nicht-Loopback-Adresse binden; ist
+  `calendar.enabled` gesetzt, muss `http.bind` auf einer Loopback-Adresse
+  bleiben oder der Kalender deaktiviert werden.
 - **Health-Endpunkt.** `GET /health` ist als interne Systemroute in die API
   eingebaut und liefert JSON mit `status`, `service`, `started` und `uptime`.
-  Er unterliegt denselben Sicherheitsregeln wie die übrigen Routen
+  Er unterliegt denselben Sicherheitsregeln wie die übrigen API-Routen
   (Bearer-Authentifizierung, `OnAccess`, `api.permissions.read`); der
   Compose-Healthcheck sendet daher den API-Schlüssel mit. Das Dienstprogramm
-  muss `api.Start()` aufrufen; `api.enabled` allein startet den Server nicht.
-  Eine eigene VBB-Route kann `/health` gezielt überschreiben
+  muss `api.Start()` aufrufen; `api.enabled` allein gibt die API-Routen nicht
+  frei. Ein laufender Listener für den Timer-Kalender ersetzt diesen Aufruf
+  nicht. Eine eigene VBB-Route kann `/health` gezielt überschreiben
   (`api.Route("GET", "/health", ...)`).
 - **API Explorer.** `GET /` liefert automatisch eine HTML-Übersichtsseite mit
   allen registrierten Endpunkten aus dem zentralen Routenregister und einem
@@ -611,9 +719,10 @@ Voraussetzungen und Grenzen:
   aus. Über `Authorize` lässt sich ein Bearer-Token global für geschützte
   Endpunkte setzen; ein Token direkt am Endpunkt überschreibt diese Vorgabe.
   Tokens bleiben nur im Arbeitsspeicher der Seite. Der Explorer gehört fest zur
-  aktivierten API und wird ausschließlich über `api.enabled` ein- oder
-  ausgeschaltet; eine eigene
-  Explorer-Konfiguration gibt es nicht.
+  aktivierten API und wird ausschließlich über `api.enabled` zusammen mit
+  `api.Start()` eingeschaltet; eine eigene Explorer-Konfiguration gibt es
+  nicht. Die Timer-Kalenderroute erscheint in der Explorer-Übersicht nur, wenn
+  `calendar.enabled` gesetzt ist.
 - **Geordnetes Beenden.** `docker stop` sendet SIGTERM und wird verarbeitet.
   `stop_grace_period` in Compose ist größer als `shutdown_timeout`
   (`35s` gegenüber `10s` im Beispiel).
@@ -682,22 +791,28 @@ gelesen. Diese Variante bietet nicht denselben Schutz wie DPAPI.
 
 ## 7. API-Zugriffsschutz
 
-Die gesamte API wird ausschließlich über `api.enabled` aktiviert oder
-deaktiviert. Bei `api.enabled: false` öffnet VBXD keinen API-Port, stellt keine
-VBB-API-Routen und keine internen Systemrouten bereit und liefert weder
-`/health` noch den API Explorer aus; der Dienstbetrieb selbst läuft weiter. Bei
-`api.enabled: true` werden Routenregister, `GET /health` und `GET /` (Explorer)
-bereitgestellt, sobald die VBB `api.Start()` aufruft. Eine separate
-Explorer-Konfiguration gibt es nicht.
+VBXD stellt zwei unabhängig voneinander aktivierbare HTTP-Funktionen bereit,
+die sich denselben HTTP-Listener teilen: die programmatische API
+(`api.enabled`, Aktivierung der Routen durch `api.Start()`) und den
+Timer-Kalender (`calendar.enabled`). Bei deaktivierter API öffnet VBXD für
+sie keine API-Routen, kein `/health` und keinen Explorer; der Timer-Kalender
+ist davon unabhängig. Bei deaktiviertem Kalender bleibt `/timer` mit `404`
+verborgen. Ist mindestens eine Funktion aktiviert, lauscht VBXD an
+`http.bind`; jede Funktion liefert ausschließlich ihre eigenen Routen aus.
+Die vollständige Aktivierungsmatrix steht in Abschnitt 4.5.
 
-- Standard-Bind ist `127.0.0.1:49180`; die API ist damit ausschließlich lokal
-  erreichbar. Eine konkrete interne Netzwerkadresse ist zulässig, eine reguläre
-  Bindung an `0.0.0.0` ist nicht vorgesehen. Für Internetzugriff ist ein
-  vorgeschalteter Reverse Proxy erforderlich.
+- Standard-Bind ist `127.0.0.1:49180`; der gemeinsame Listener ist damit
+  ausschließlich lokal erreichbar. Für Internetzugriff ist ein vorgeschalteter
+  Reverse Proxy erforderlich.
+- Ein aktivierter Timer-Kalender darf ausschließlich an eine Loopback-Adresse
+  (`localhost`, `127.0.0.1` oder `::1`) binden. Andere Bind-Adressen werden
+  beim Start abgelehnt, weil `/timer` bewusst nicht an die API-Authentifizierung
+  gebunden ist. Für Netzwerkzugriffe auf den Kalender ist ein vorgeschalteter
+  zugriffsgeschützter Proxy erforderlich.
 - Eine aktivierte API ohne Authentifizierung darf nur an eine Loopback-Adresse
-  (`localhost`, `127.0.0.1` oder `::1`) binden. Bei einer anderen Bind-Adresse
-  muss `api.authentication.enabled` oder der Legacy-Schlüssel `api.api_key`
-  gesetzt sein.
+  binden. Bei einer anderen Bind-Adresse muss `api.authentication.enabled` oder
+  der Legacy-Schlüssel `api.api_key` gesetzt sein; mit aktiviertem Kalender ist
+  eine Nicht-Loopback-Adresse unabhängig davon unzulässig.
 - `api.authentication.enabled` aktiviert die Prüfung über `X-API-Key` oder
   `Authorization: Bearer <schlüssel>`.
 - Schreibende Methoden (`POST`, `PUT`, `PATCH`, `DELETE`) benötigen einen
@@ -707,7 +822,9 @@ Explorer-Konfiguration gibt es nicht.
 - Optional kann die VBB `OnAccess(ip)` definieren. VBXD ruft die Funktion für
   jede eingehende Anfrage auf; `False` oder ein Fehler wird mit `403`
   abgewiesen. Fehlt die Funktion, gibt es keine zusätzliche IP-Einschränkung.
-  `api.IPMatch` unterstützt dabei einzelne Adressen und CIDR-Netze (IPv4/IPv6).
+  Die Prüfung gilt für den gesamten Listener und damit sowohl für die API als
+  auch für den Timer-Kalender. `api.IPMatch` unterstützt dabei einzelne
+  Adressen und CIDR-Netze (IPv4/IPv6).
 - `allowed_methods` begrenzt die erlaubten HTTP-Methoden.
 - `api.permissions.read` (Standard `true`) erlaubt `GET`- und `HEAD`-Anfragen.
   Bei `false` werden lesende Anfragen mit `403` abgelehnt. Authentifizierung
@@ -736,12 +853,59 @@ Explorer-Konfiguration gibt es nicht.
   denselben Sicherheitsregeln wie die übrigen API-Endpunkte:
   Bearer-Authentifizierung, `OnAccess` und `api.permissions.read`.
   Der Explorer gehört fest zur aktivierten API. Es gibt keine separate
-  Konfiguration `api.explorer.enabled`; `api.enabled: false` deaktiviert
-  zugleich HTTP-Server, Routenregister, `/health` und Explorer. Die Route `GET /`
+  Konfiguration `api.explorer.enabled`; ohne `api.enabled: true` und
+  `api.Start()` bleiben Routenregister, `/health` und Explorer für die API
+  deaktiviert, während ein separat aktivierter Timer-Kalender unberührt bleibt.
+  Die Route `GET /`
   ist exklusiv dem API Explorer vorbehalten, kann nicht durch die VBB
   überschrieben werden und wird auch nicht in der Endpunktübersicht angezeigt.
   Jede VBB-Registrierung des Pfads `/` wird unabhängig von der Methode mit dem
   Fehler `Route "/" is reserved by the VBXD API Explorer.` abgelehnt.
+- `GET /timer` ist die automatisch von VBXD registrierte Timer-Kalenderansicht.
+  Sie zeigt die geplanten Ausführungstage der in diesem Dienst tatsächlich
+  registrierten Timer als Monatskalender:
+  - Der Zeitraum lässt sich über die Auswahl `3 Monate` (Standard, aktueller
+    Monat plus zwei Folgemonate), `6 Monate`, `9 Monate` oder `Alle` wählen.
+    `Alle` zeigt Januar bis Dezember eines über eine separate Jahresauswahl
+    gewählten Kalenderjahres; vergangene und künftige Jahre sind verfügbar.
+  - `Zurück` und `Vorwärts` verschieben bei 3/6/9 Monaten das rollierende
+    Zeitfenster und wechseln bei `Alle` das Kalenderjahr; Monats- und
+    Jahresgrenzen werden korrekt behandelt.
+  - Die Monate werden nebeneinander dargestellt und bei größeren Zeiträumen
+    automatisch umgebrochen. Jeder Monatskasten wird auf sechs Kalenderwochen
+    aufgefüllt und ist dadurch unabhängig von Monatslänge und Wochentagen
+    einheitlich hoch. Die Wochen beginnen am Montag; Monats- und
+    Wochentagsnamen sind deutsch. Das Layout ist kompakt und passt sich auch an
+    schmalen Anzeigen an.
+  - Jeder Timer erhält eine feste, aus einer stabilen Namenssortierung
+    abgeleitete Farbe. Mehrere Timer am selben Tag werden durch mehrere
+    Farbmarkierungen dargestellt; die Legende ordnet Farben und Timernamen zu.
+    Timer ohne geplante Ausführung im angezeigten Zeitraum erscheinen nicht als
+    Ereignis und nicht in der Legende.
+  - Ein Klick auf einen Kalendertag zeigt die an diesem Tag geplanten Timer als
+    reine Namensliste ohne Uhrzeiten.
+  - Die Daten werden ausschließlich lesend über die bestehende
+    Timerverwaltung der Runtime ermittelt; jeder Dienst sieht nur seine eigenen
+    Timer. Die Ansicht legt keine zweite Timerverwaltung an und startet oder
+    verändert keine Timer. Die öffentliche Timer-API bleibt unverändert.
+  - Alle HTML-, CSS- und Skriptressourcen sind in VBXD eingebettet; es werden
+    keine externen CDNs oder Ressourcen benötigt.
+  - Die Kalenderberechnung liegt zentral im Paket `vbxd/timercalendar` und
+    arbeitet mit einer übergebenen Zeitzone. Die Behandlung der Zeitumstellung
+    ist derzeit nicht Teil der Kalenderansicht; die Struktur erlaubt eine
+    spätere Erweiterung ohne grundlegenden Umbau.
+  - Die Route übernimmt die API-Authentifizierung nicht: Ein API-Token oder
+    `api.permissions.read` ist weder erforderlich noch wirksam. Sie ist
+    ausschließlich lesend (`GET`, `HEAD`), nutzt die gemeinsame
+    Transportprüfung `OnAccess(ip)` und liefert die Ansicht mit strengen
+    Sicherheitsheadern (u. a. `Content-Security-Policy` ohne externe Quellen,
+    `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+    `Referrer-Policy` und `Cache-Control: no-store`) aus. Wegen dieser vom
+    API-Schutz getrennten Zugriffsregeln ist ein aktivierter Kalender auf
+    Loopback-Bindungen beschränkt (Abschnitt 4.5). Die Route ist exklusiv
+    VBXD vorbehalten; jede VBB-Registrierung des Pfads `/timer` wird unabhängig
+    von der Methode mit dem Fehler
+    `Route "/timer" is reserved by the VBXD Timer calendar.` abgelehnt.
 - `GET /health` ist die automatisch von VBXD registrierte interne Systemroute.
   Sie antwortet mit JSON (`status`, `service`, `started`, `uptime`), wobei
   `status` ausschließlich `ok` (HTTP `200`) oder `notok` (HTTP `503`, optional
@@ -751,25 +915,32 @@ Explorer-Konfiguration gibt es nicht.
   Route über `api.Route("GET", "/health", "GetHealth")` gezielt überschreiben;
   ohne eigene Registrierung bleibt der Standard aktiv.
 - Nur ausdrücklich über `api.Route` registrierte Pfade werden bedient; alle
-  anderen Anfragen enden mit `404` (Ausnahme: die internen Systemrouten `/` und
-  `/health`). Doppelte Registrierungen anderer Routen werden mit Fehler
-  abgelehnt und nicht stillschweigend überschrieben; `/health` ist die einzige
-  gezielte Überschreibungsausnahme. Die Root-Route `/` ist dem API Explorer
-  vorbehalten. VBXD reserviert kein pauschales Präfix wie `/api/`.
-- Die API läuft unter dem Konto des VBXD-Dienstes und erweitert dessen
-  Berechtigungen nicht.
-- `tls_cert` und `tls_key` aktivieren HTTPS.
-- `api.Start()` kehrt nur nach erfolgreicher Initialisierung erfolgreich
-  zurück. Bind-Adresse und bei HTTPS Zertifikat und Schlüssel werden synchron
-  geprüft; ein ungültiges Paar führt zu einem Startfehler. Ein späterer
-  erfolgreicher Start setzt einen vorherigen API-Startfehler zurück, und ein
-  abgeschlossenes `api.Stop()` hinterlässt keinen veralteten Fehlerzustand.
+  anderen Anfragen enden mit `404` (Ausnahmen: die internen Systemrouten `/`,
+  `/health` und `/timer`). Doppelte Registrierungen anderer Routen werden mit
+  Fehler abgelehnt und nicht stillschweigend überschrieben; `/health` ist die
+  einzige gezielte Überschreibungsausnahme. Die Root-Route `/` und der
+  Kalenderpfad `/timer` sind exklusiv VBXD vorbehalten. VBXD reserviert kein
+  pauschales Präfix wie `/api/`.
+- Die Dienste laufen unter dem Konto des VBXD-Dienstes; die API erweitert
+  dessen Berechtigungen nicht.
+- `tls_cert` und `tls_key` aktivieren HTTPS für den gemeinsamen Listener.
+- `api.Start()` aktiviert die API-Routen und kehrt nur nach erfolgreicher
+  Initialisierung erfolgreich zurück. Läuft der gemeinsame Listener bereits
+  für den Timer-Kalender, wird er mitgenutzt und die API lediglich
+  freigegeben. Bind-Adresse und bei HTTPS Zertifikat und Schlüssel werden
+  synchron geprüft; ein ungültiges Paar führt zu einem Startfehler. Ein
+  späterer erfolgreicher Start setzt einen vorherigen API-Startfehler zurück,
+  und ein abgeschlossenes `api.Stop()` hinterlässt keinen veralteten
+  Fehlerzustand. `api.Stop()` nimmt nur die API-Routen zurück; bei aktiviertem
+  Kalender bleibt der gemeinsame Listener bis zum Dienstende bestehen.
 - `max_body_bytes` begrenzt eingehende Anfragen.
 
-Die Prüfreihenfolge lautet: Route und Methode, Authentifizierung,
-Berechtigung, Handler. Bei fehlender Berechtigung wird der Handler nicht
-aufgerufen. Die Berechtigungen stammen ausschließlich aus der JSON-Datei; die
-VBB kann sie weder erweitern noch überschreiben.
+Die Prüfreihenfolge lautet: `OnAccess`, Methode, Route und Aktivierungszustand,
+bei API-Routen anschließend Authentifizierung und Berechtigung, danach der
+Handler. Nicht aktivierte Routen enden vor der Authentifizierung mit `404`. Bei
+fehlender Berechtigung wird der Handler nicht aufgerufen. Die Berechtigungen
+stammen ausschließlich aus der JSON-Datei; die VBB kann sie weder erweitern
+noch überschreiben.
 
 ### 7.1 Token-Erzeugung
 
@@ -987,76 +1158,4 @@ API-Schlüssel, Tokens oder Passwörter werden nie protokolliert.
 
 VBXC signiert erzeugte `.vbb`-Dateien mit ML-DSA-65 (FIPS 204) über die PQC-Signierungsinfrastruktur (`vbx-plugins/pqc`, `id_sig`/`id_sig.pub`). Die Signatur liegt in einer abgetrennten Datei `<program>.sig` (Base64, Zeile am Ende). **Dienstprogramme für VBXD werden automatisch signiert**; interaktive Programme für VBXR bleiben unsigniert.
 
-Die Signieridentität wird mit `vbxc keygen` im Signaturverzeichnis der Build-Seite abgelegt (`VBX_SIGN_DIR` oder `~/.sign`, unter Windows `%USERPROFILE%\.sign`). Der private Schlüssel ist unverschlüsselt und über Dateirechte geschützt; eine Passphrase gibt es nicht.
-
-VBXD sucht den öffentlichen Schlüssel ausschließlich über `vbbsign.LocatePublicKey`:
-
-1. `VBX_SIGN_DIR`, falls gesetzt.
-2. Sonst das Verzeichnis der ausführbaren VBXD-Datei.
-
-Ein Rückfall auf ein Benutzerprofil (weder `~/.sign` noch `%APPDATA%\vbx\sign`) findet nicht statt. Ist `VBX_SIGN_DIR` gesetzt, aber ohne gültigen Schlüssel, wird nicht ersatzweise im EXE-Verzeichnis gesucht. Bei der Dienstinstallation wird `VBX_SIGN_DIR` wie die übrigen VBX-Variablen aus der Umgebung in die Dienstkonfiguration übernommen.
-
-Vor jeder Ausführung prüft `Runtime.load` die Signatur:
-
-```go
-publisher, err := r.verifyProgram(data)
-if err != nil { return err }
-r.log.Infof("Signatur geprüft: Herausgeber %s (Fingerabdruck %s)", publisher.Name, publisher.Fingerprint)
-
-chunk, prog, err := jit.LoadRunFile(bytes.NewReader(data))
-```
-
-`verifyProgram`:
-1. Ermittelt die Vertrauensanker über `Config.TrustedKeySource()`; ohne `signing.trusted_keys` sind das `VBX_SIGN_DIR` bzw. das EXE-Verzeichnis.
-2. Lädt die Herausgeber via `LoadTrustedPublishers` und ruft `VerifyBytes(program, data, publishers)` auf.
-3. Gibt den passenden Publisher zurück; bei fehlender/invalidem Signaturschlüssel:
-   - `ErrSignatureMissing` (keine Signaturdatei),
-   - `ErrSignatureCorrupt` (beschädigte Signatur),
-   - `ErrPublisherUntrusted` (Signatur passt nicht zu einem vertrauenswürdigen Herausgeber).
-
-**Kein Umgehen:**
-- Es gibt weder eine Konfigurationsoption noch einen alternativen Startweg, der die Prüfung überspringt.
-- Fehlt `signing.trusted_keys`, gelten ausschließlich `VBX_SIGN_DIR` und das EXE-Verzeichnis; eine dort fehlende `id_sig.pub` verhindert den Start.
-- Eine ausdrücklich leere `trusted_keys`-Liste ist ein Fehler.
-- `trusted_keys` kann Ordner oder Dateipfad enthalten; doppelte Einträge werden zusammengefasst.
-- Das öffentliche Schlüsselformat muss 1952 Bytes betragen (PublicKeySize()); fehlt → Fehler.
-- Ein fehlender oder ungültiger Schlüssel wird bereits beim Start mit Quelle, Verzeichnis und erwarteter Datei protokolliert.
-
-## 11. Sicherheit
-
-- Der private Schlüssel verbleibt auf der Build-Maschine und wird nicht auf den
-  VBXD-Server kopiert. Im VBXD-Verzeichnis bzw. `VBX_SIGN_DIR` liegt nur
-  `id_sig.pub`.
-- Der private Schlüssel ist unverschlüsselt und über die Dateirechte des
-  Benutzerverzeichnisses geschützt; es gibt keine Passphrase und keine
-  Passwortangabe auf der Kommandozeile. Bestehende verschlüsselte
-  PQC1-Schlüssel bleiben ladbar (`VBX_SIGN_PASS` oder `id_sig.key`);
-  `vbxc keygen` erzeugt unverschlüsselte Schlüssel.
-- Die Signaturprüfung lässt sich weder über die JSON-Konfiguration noch über
-  einen alternativen Startpfad abschalten.
-- Vertrauliche Werte wie API-Schlüssel, Tokens oder Passwörter werden nie
-  protokolliert.
-
-### 11.1 Signierung
-
-- Keine neuen Kryptografie: circl `mldsa65` v1.6.5, identisch zum `pqc` Plugin.
-- Private Key (4032 Bytes), Public Key (1952 Bytes), Signaturschlüssel (3309 Bytes).
-- Signieridentität mit `vbxc keygen` im Signaturverzeichnis der Build-Seite (`VBX_SIGN_DIR` oder Benutzerverzeichnis `.sign`).
-- Auf dem VBXD-Server wird ausschließlich `id_sig.pub` benötigt; der private Schlüssel bleibt auf der Build-Maschine.
-- VBXD liest den öffentlichen Schlüssel nur aus `VBX_SIGN_DIR` oder dem EXE-Verzeichnis; kein benutzerabhängiger Rückfall.
-- `VBX_SIGN_DIR` wird bei der Dienstinstallation in die Dienstumgebung übernommen.
-
-## 12. Abgrenzung zu VBXR
-
-| Eigenschaft | VBXR | VBXD |
-|---|---|---|
-| Einsatzzweck | Normale Programmausführung | Dienstbetrieb |
-| Betriebssystem | Windows und Linux | Windows (SCM) und Linux (systemd) |
-| Programmdatei | Interaktive `.vbb` | Dienst-`.vbb` (`-service` oder automatisch über `OnStart`/`OnStop`) |
-| Dienstlebenszyklus | Nein | Ja |
-| `OnStart` | Nicht erforderlich | Verpflichtend |
-| `OnStop` | Nicht erforderlich | Verpflichtend |
-| API-Modul `api` | Nein | Ja |
-
-Eine Dienst-`.vbb` kann nicht mit VBXR ausgeführt werden; eine interaktive
-`.vbb` wird von VBXD abgelehnt.
+Die Signierident

@@ -18,18 +18,21 @@ func TestMain(m *testing.M) {
 	testAPIFactory = func(cfg APIServerConfig, log *logging.Logger) APIServer {
 		readAllowed := cfg.ReadAllowed
 		return api.New(api.Config{
-			Bind:           cfg.Bind,
-			APIKey:         cfg.APIKey,
-			AuthEnabled:    cfg.AuthEnabled,
-			TLSCert:        cfg.TLSCert,
-			TLSKey:         cfg.TLSKey,
-			AllowedMethods: cfg.AllowedMethods,
-			MaxBodyBytes:   cfg.MaxBodyBytes,
-			AccessCheck:    cfg.AccessCheck,
-			ReadAllowed:    &readAllowed,
-			ServiceName:    cfg.ServiceName,
-			StartedAt:      cfg.StartedAt,
-			HealthCheck:    cfg.HealthCheck,
+			Bind:            cfg.Bind,
+			APIKey:          cfg.APIKey,
+			AuthEnabled:     cfg.AuthEnabled,
+			TLSCert:         cfg.TLSCert,
+			TLSKey:          cfg.TLSKey,
+			AllowedMethods:  cfg.AllowedMethods,
+			MaxBodyBytes:    cfg.MaxBodyBytes,
+			AccessCheck:     cfg.AccessCheck,
+			ReadAllowed:     &readAllowed,
+			ServiceName:     cfg.ServiceName,
+			StartedAt:       cfg.StartedAt,
+			HealthCheck:     cfg.HealthCheck,
+			TimerCalendar:   cfg.TimerCalendar,
+			CalendarEnabled: cfg.CalendarEnabled,
+			APIActive:       cfg.APIActive,
 		}, log, cfg.Handler)
 	}
 	SetAPIFactory(testAPIFactory)

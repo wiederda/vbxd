@@ -22,9 +22,12 @@
     }
   },
 
+  "http": {
+    "bind": "127.0.0.1:8080"
+  },
+
   "api": {
     "enabled": false,
-    "bind": "127.0.0.1:8080",
     "authentication": {
       "enabled": false,
       "type": "bearer",

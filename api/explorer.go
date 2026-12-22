@@ -41,6 +41,9 @@ func (s *Server) explorerRoutes() []explorerRoute {
 		if rt.Source == SourceVBXD && rt.kind == routeExplorer {
 			continue
 		}
+		if rt.Source == SourceVBXD && rt.kind == routeTimer && !s.cfg.CalendarEnabled {
+			continue
+		}
 		handler := rt.Handler
 		if rt.Source == SourceVBXD {
 			switch rt.kind {
