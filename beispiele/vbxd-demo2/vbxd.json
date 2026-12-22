@@ -1,0 +1,35 @@
+{
+  "name": "DemoDienst2",
+  "display_name": "VBXD Demo-Dienst2",
+  "description": "Beispieldienst mit Timer und HTTP-API",
+
+  "program": "DemoDienst.vbb",
+
+  "shutdown_timeout": 10000,
+
+  "service": {
+    "start_type": "automatic",
+    "account": "LocalSystem"
+  },
+
+  "log": {
+    "level": "info",
+    "file": "logs/DemoDienst.log",
+    "rotation": {
+      "type": "size",
+      "max_file_size": 10485760,
+      "max_files": 10
+    }
+  },
+
+  "api": {
+    "enabled": false,
+    "bind": "127.0.0.1:8080",
+    "authentication": {
+      "enabled": false,
+      "type": "bearer",
+      "sec": false,
+      "api_key": ""
+    }
+  }
+}

@@ -1,0 +1,80 @@
+# Zentrale Konfiguration für den Docker-Betrieb von VBXD.
+# Die Anwendung verwendet weiterhin die vorhandene Konfigurationsdatei; Docker
+# ergänzt nur den Container-Start (VBXD_CONTAINER), den Konfigurationspfad
+# (VBXD_CONFIG) und das Datenverzeichnis (VBXD_HOME).
+#
+# Vor dem ersten Start:
+#   1. deploy/vbxd/BeispielDienst.vb für Linux bauen
+#   2. secrets/vbxd/api-key.txt mit dem API-Schlüssel anlegen
+# Siehe deploy/vbxd/README.md.
+
+name: vbxd
+
+services:
+  vbxd:
+    build:
+      context: .
+      dockerfile: Dockerfile.vbxd
+      args:
+        VERSION: "dev"
+    image: vbxd:latest
+    container_name: vbxd
+    # VBXD führt den Fehlstartzähler selbst und beendet den Prozess nach dem
+    # fünften Fehlstart mit Exit-Code 0. "on-failure" startet deshalb bei
+    # Fehlern 1 bis 4 automatisch neu und nach dem fünften Fehlstart nicht
+    # mehr. Kein "unless-stopped" (würde auch nach Exit-Code 0 neu starten)
+    # und keine eigene Retry-Begrenzung der Container-Runtime, damit nicht
+    # zwei Mechanismen denselben Fehler zählen. Manueller Neustart nach
+    # Behebung: "docker compose -f compose.vbxd.yaml start vbxd" oder
+    # "docker restart vbxd".
+    restart: on-failure
+
+    # Standardmäßig nur auf dem Host erreichbar. Für Zugriff aus dem Netz
+    # bewusst auf "0.0.0.0:8080:8080" ändern und Authentifizierung aktiv lassen.
+    ports:
+      - "127.0.0.1:8080:8080"
+
+    environment:
+      VBXD_CONTAINER: "1"
+      VBXD_CONFIG: "/etc/vbxd/vbxd.json"
+      VBXD_HOME: "/var/lib/vbxd"
+
+    volumes:
+      # Konfiguration und .vbb (read-only).
+      - ./deploy/vbxd:/etc/vbxd:ro
+      # API-Schlüssel (read-only).
+      - ./secrets/vbxd/api-key.txt:/run/secrets/api-key.txt:ro
+      # Persistente Anwendungsdaten und Logdateien.
+      - vbxd_data:/var/lib/vbxd
+      - vbxd_logs:/var/log/vbxd
+
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          wget -qO- --header="Authorization: Bearer $$(cat /run/secrets/api-key.txt)"
+          http://127.0.0.1:8080/health | grep -q '"status":"ok"'
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+    stop_grace_period: 35s
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  vbxd_data:
+  vbxd_logs:

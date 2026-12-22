@@ -1,0 +1,30 @@
+{
+  "name": "BeispielDienst",
+  "display_name": "VBXD Container-Beispiel",
+  "description": "Minimaler Dienst für den Containerbetrieb",
+
+  "program": "BeispielDienst.vbb",
+
+  "shutdown_timeout": 10000,
+
+  "log": {
+    "level": "info",
+    "file": "/var/log/vbxd/beispiel.log",
+    "rotation": {
+      "type": "size",
+      "max_file_size": 10485760,
+      "max_files": 3
+    }
+  },
+
+  "api": {
+    "enabled": true,
+    "bind": "0.0.0.0:8080",
+    "authentication": {
+      "enabled": true,
+      "type": "bearer",
+      "sec": false,
+      "api_key": "/run/secrets/api-key.txt"
+    }
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "name": "ApiDemo",
+  "display_name": "VBXD API-Demo",
+  "description": "Beispieldienst: Speicherbelegung der Festplatten über die VBXD-HTTP-API",
+
+  "program": "ApiDemo.vbb",
+
+  "shutdown_timeout": 10000,
+
+  "service": {
+    "start_type": "manual",
+    "account": "LocalSystem"
+  },
+
+  "log": {
+  "level": "info",
+  "file": "logs/ApiDemo.log",
+  "rotation": {
+    "type": "size",
+    "max_file_size": 10485760,
+    "max_files": 5
+  }
+},
+
+  "api": {
+    "enabled": true,
+    "bind": "127.0.0.1:80",
+    "authentication": {
+      "enabled": false,
+      "type": "bearer",
+      "sec": false,
+      "api_key": ""
+    }
+  }
+}

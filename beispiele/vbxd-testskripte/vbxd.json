@@ -1,0 +1,25 @@
+{
+  "name": "VBXD-Testskripte",
+  "display_name": "VBXD Testskripte",
+  "description": "Beispieldienst für VBXD: API-Routen und Timer",
+  "program": "VBXD-Testdienst.vbb",
+  "shutdown_timeout": 10000,
+  "service": {
+    "start_type": "manual",
+    "account": "LocalSystem"
+  },
+  "log": {
+    "level": "info",
+    "file": "VBXD-Testdienst.log"
+  },
+  "api": {
+    "enabled": true,
+    "bind": "127.0.0.1:49181",
+    "authentication": {
+      "enabled": false,
+      "type": "bearer",
+      "sec": false,
+      "api_key": ""
+    }
+  }
+}

@@ -1,0 +1,14 @@
+/build/
+/secrets/
+/tls/
+/data/
+/logs/
+/data/
+*.json
+!/deploy/vbxd/vbxd.json
+!/beispiele/vbxd-demo/vbxd.json
+!/beispiele/vbxd-demo2/vbxd.json
+!/beispiele/vbxd-testskripte/vbxd.json
+!/beispiele/api-demo/vbxd.json
+*.db
+*.old

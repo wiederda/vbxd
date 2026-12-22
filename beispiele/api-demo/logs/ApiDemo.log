@@ -1,0 +1,149 @@
+2026-12-06T06:52:17+01:00 [INFO] Dienst 'ApiDemo' wird über den Dienstmanager gestartet (C:\_Lokale_Daten_ungesichert\source\GitHub\vbxc\beispiele\api-demo\vbxd.json)
+2026-12-06T06:52:17+01:00 [INFO] HTTP-API lauscht auf http://127.0.0.1:49180
+2026-12-06T06:52:17+01:00 [INFO] ApiDemo gestartet: 06.12.2026 06:52:17[0m
+2026-12-06T06:52:17+01:00 [INFO] VBX-Dienst 'ApiDemo' wurde erfolgreich gestartet.
+2026-12-06T07:00:00+01:00 [INFO] Beendigung eingeleitet (stop, Timeout 10s)
+2026-12-06T07:00:00+01:00 [INFO] ApiDemo beendet: 06.12.2026 07:00:00[0m
+2026-12-06T07:00:00+01:00 [INFO] VBX-Dienst 'ApiDemo' wurde erfolgreich beendet.
+2026-12-06T07:00:05+01:00 [INFO] Dienst 'ApiDemo' wird über den Dienstmanager gestartet (C:\_Lokale_Daten_ungesichert\source\GitHub\vbxc\beispiele\api-demo\vbxd.json)
+2026-12-06T07:00:05+01:00 [INFO] HTTP-API lauscht auf http://127.0.0.1:49180
+2026-12-06T07:00:05+01:00 [INFO] ApiDemo gestartet: 06.12.2026 07:00:05[0m
+2026-12-06T07:00:05+01:00 [INFO] VBX-Dienst 'ApiDemo' wurde erfolgreich gestartet.
+2026-12-06T07:45:16+01:00 [INFO] Beendigung eingeleitet (stop, Timeout 10s)
+2026-12-06T07:45:16+01:00 [INFO] ApiDemo beendet: 06.12.2026 07:45:16[0m
+2026-12-06T07:45:16+01:00 [INFO] VBX-Dienst 'ApiDemo' wurde erfolgreich beendet.
+2026-12-15T15:22:40+01:00 [INFO] Dienst 'ApiDemo' wird über den Dienstmanager gestartet (C:\_Lokale_Daten_ungesichert\source\GitHub\vbxc\beispiele\api-demo\vbxd.json)
+2026-12-15T15:22:40+01:00 [INFO] Signatur geprüft: Herausgeber vbx (Fingerabdruck 616ec690d4d3e8fd)
+2026-12-15T15:22:40+01:00 [INFO] HTTP-API lauscht auf http://127.0.0.1:49180
+2026-12-15T15:22:40+01:00 [INFO] ApiDemo gestartet: 15.12.2026 15:22:40[0m
+2026-12-15T15:22:40+01:00 [INFO] Dienst 'ApiDemo' wurde erfolgreich gestartet.
+2026-12-15T16:19:44+01:00 [INFO] Beendigung eingeleitet (shutdown, Timeout 10s)
+2026-12-15T16:19:44+01:00 [INFO] ApiDemo beendet: 15.12.2026 16:19:44[0m
+2026-12-15T16:19:44+01:00 [INFO] Dienst 'ApiDemo' wurde beendet (shutdown).
+2026-12-16T05:06:01+01:00 [INFO] Dienst 'ApiDemo' wird über den Dienstmanager gestartet (C:\_Lokale_Daten_ungesichert\source\GitHub\vbxc\beispiele\api-demo\vbxd.json)
+2026-12-16T05:06:01+01:00 [INFO] Signatur geprüft: Herausgeber vbx (Fingerabdruck 616ec690d4d3e8fd)
+2026-12-16T05:06:01+01:00 [INFO] HTTP-API lauscht auf http://127.0.0.1:49180
+2026-12-16T05:06:01+01:00 [INFO] ApiDemo gestartet: 16.12.2026 05:06:01[0m
+2026-12-16T05:06:01+01:00 [INFO] Dienst 'ApiDemo' wurde erfolgreich gestartet.
+2026-12-16T05:13:49+01:00 [INFO] Beendigung eingeleitet (stop, Timeout 10s)
+2026-12-16T05:13:49+01:00 [INFO] ApiDemo beendet: 16.12.2026 05:13:49[0m
+2026-12-16T05:13:49+01:00 [INFO] Dienst 'ApiDemo' wurde beendet (stop).
+2026-12-16T05:14:31+01:00 [INFO] Dienst 'ApiDemo' wird über den Dienstmanager gestartet (C:\_Lokale_Daten_ungesichert\source\GitHub\vbxc\beispiele\api-demo\vbxd.json)
+2026-12-16T05:14:31+01:00 [INFO] Signatur geprüft: Herausgeber vbx (Fingerabdruck 616ec690d4d3e8fd)
+2026-12-16T05:14:31+01:00 [INFO] HTTP-API lauscht auf http://127.0.0.1:49180
+2026-12-16T05:14:31+01:00 [INFO] ApiDemo gestartet: 16.12.2026 05:14:31[0m
+2026-12-16T05:14:31+01:00 [INFO] Dienst 'ApiDemo' wurde erfolgreich gestartet.
+2026-12-16T05:25:07+01:00 [INFO] Beendigung eingeleitet (stop, Timeout 10s)
+2026-12-16T05:25:07+01:00 [INFO] ApiDemo beendet: 16.12.2026 05:25:07[0m
+2026-12-16T05:25:07+01:00 [INFO] Dienst 'ApiDemo' wurde beendet (stop).
+2026-12-16T05:25:43+01:00 [INFO] Dienst 'ApiDemo' wird über den Dienstmanager gestartet (C:\_Lokale_Daten_ungesichert\source\GitHub\vbxc\beispiele\api-demo\vbxd.json)
+2026-12-16T05:25:43+01:00 [INFO] Signatur geprüft: Herausgeber vbx (Fingerabdruck 616ec690d4d3e8fd)
+2026-12-16T05:25:43+01:00 [INFO] HTTP-API lauscht auf http://127.0.0.1:49180
+2026-12-16T05:25:43+01:00 [INFO] ApiDemo gestartet: 16.12.2026 05:25:43[0m
+2026-12-16T05:25:43+01:00 [INFO] Dienst 'ApiDemo' wurde erfolgreich gestartet.
+2026-12-16T07:49:39+01:00 [INFO] Beendigung eingeleitet (stop, Timeout 10s)
+2026-12-16T07:49:39+01:00 [INFO] ApiDemo beendet: 16.12.2026 07:49:39[0m
+2026-12-16T07:49:39+01:00 [INFO] Dienst 'ApiDemo' wurde beendet (stop).
+2026-12-16T09:39:21+01:00 [INFO] Dienst 'ApiDemo' wird über den Dienstmanager gestartet (C:\_Lokale_Daten_ungesichert\source\GitHub\vbxc\beispiele\api-demo\vbxd.json)
+2026-12-16T09:39:21+01:00 [INFO] Signatur geprüft: Herausgeber vbx (Fingerabdruck 616ec690d4d3e8fd)
+2026-12-16T09:39:21+01:00 [INFO] HTTP-API lauscht auf http://127.0.0.1:49180
+2026-12-16T09:39:21+01:00 [INFO] ApiDemo gestartet: 16.12.2026 09:39:21[0m
+2026-12-16T09:39:21+01:00 [INFO] Dienst 'ApiDemo' wurde erfolgreich gestartet.
+2026-12-16T09:59:52+01:00 [INFO] Beendigung eingeleitet (stop, Timeout 10s)
+2026-12-16T09:59:52+01:00 [INFO] ApiDemo beendet: 16.12.2026 09:59:52[0m
+2026-12-16T09:59:52+01:00 [INFO] Dienst 'ApiDemo' wurde beendet (stop).
+2026-12-16T10:00:18+01:00 [INFO] Dienst 'ApiDemo' wird über den Dienstmanager gestartet (C:\_Lokale_Daten_ungesichert\source\GitHub\vbxc\beispiele\api-demo\vbxd.json)
+2026-12-16T10:00:18+01:00 [INFO] Signatur geprüft: Herausgeber vbx (Fingerabdruck 616ec690d4d3e8fd)
+2026-12-16T10:00:18+01:00 [ERROR] HTTP-API konnte nicht gestartet werden: listen tcp 192.168.0.20:49180: bind: The requested address is not valid in its context.
+2026-12-16T10:00:18+01:00 [ERROR] OnStart: Fehler in Sub 'OnStart': api.Start: listen tcp 192.168.0.20:49180: bind: The requested address is not valid in its context.
+2026-12-16T10:00:18+01:00 [CRITICAL] Dienststart fehlgeschlagen: Dienststart fehlgeschlagen: OnStart: Fehler in Sub 'OnStart': api.Start: listen tcp 192.168.0.20:49180: bind: The requested address is not valid in its context.
+2026-12-16T10:00:18+01:00 [INFO] Fehlstartschutz: Dienst 'ApiDemo' ist nicht auf Automatisch gesetzt; Zähler zurückgesetzt.
+2026-12-16T10:02:03+01:00 [INFO] Dienst 'ApiDemo' wird über den Dienstmanager gestartet (C:\_Lokale_Daten_ungesichert\source\GitHub\vbxc\beispiele\api-demo\vbxd.json)
+2026-12-16T10:02:03+01:00 [INFO] Signatur geprüft: Herausgeber vbx (Fingerabdruck 616ec690d4d3e8fd)
+2026-12-16T10:02:03+01:00 [INFO] HTTP-API lauscht auf http://192.168.0.10:49180
+2026-12-16T10:02:03+01:00 [WARN] HTTP-API ist ohne API-Schlüssel im Netzwerk erreichbar (192.168.0.10:49180); api.api_key setzen oder Bind-Adresse auf localhost beschränken
+2026-12-16T10:02:03+01:00 [INFO] ApiDemo gestartet: 16.12.2026 10:02:03[0m
+2026-12-16T10:02:03+01:00 [INFO] Dienst 'ApiDemo' wurde erfolgreich gestartet.
+2026-12-16T10:02:34+01:00 [INFO] Beendigung eingeleitet (stop, Timeout 10s)
+2026-12-16T10:02:34+01:00 [INFO] ApiDemo beendet: 16.12.2026 10:02:34[0m
+2026-12-16T10:02:34+01:00 [INFO] Dienst 'ApiDemo' wurde beendet (stop).
+2026-12-16T10:02:35+01:00 [INFO] Dienst 'ApiDemo' wird über den Dienstmanager gestartet (C:\_Lokale_Daten_ungesichert\source\GitHub\vbxc\beispiele\api-demo\vbxd.json)
+2026-12-16T10:02:35+01:00 [INFO] Signatur geprüft: Herausgeber vbx (Fingerabdruck 616ec690d4d3e8fd)
+2026-12-16T10:02:35+01:00 [ERROR] HTTP-API konnte nicht gestartet werden: listen tcp 127.0.0.0:49180: bind: The requested address is not valid in its context.
+2026-12-16T10:02:35+01:00 [ERROR] OnStart: Fehler in Sub 'OnStart': api.Start: listen tcp 127.0.0.0:49180: bind: The requested address is not valid in its context.
+2026-12-16T10:02:35+01:00 [CRITICAL] Dienststart fehlgeschlagen: Dienststart fehlgeschlagen: OnStart: Fehler in Sub 'OnStart': api.Start: listen tcp 127.0.0.0:49180: bind: The requested address is not valid in its context.
+2026-12-16T10:02:35+01:00 [INFO] Fehlstartschutz: Dienst 'ApiDemo' ist nicht auf Automatisch gesetzt; Zähler zurückgesetzt.
+2026-12-16T10:02:54+01:00 [INFO] Dienst 'ApiDemo' wird über den Dienstmanager gestartet (C:\_Lokale_Daten_ungesichert\source\GitHub\vbxc\beispiele\api-demo\vbxd.json)
+2026-12-16T10:02:54+01:00 [INFO] Signatur geprüft: Herausgeber vbx (Fingerabdruck 616ec690d4d3e8fd)
+2026-12-16T10:02:54+01:00 [INFO] HTTP-API lauscht auf http://127.0.0.1:49180
+2026-12-16T10:02:54+01:00 [INFO] ApiDemo gestartet: 16.12.2026 10:02:54[0m
+2026-12-16T10:02:54+01:00 [INFO] Dienst 'ApiDemo' wurde erfolgreich gestartet.
+2026-12-16T10:06:39+01:00 [INFO] Beendigung eingeleitet (stop, Timeout 10s)
+2026-12-16T10:06:39+01:00 [INFO] ApiDemo beendet: 16.12.2026 10:06:39[0m
+2026-12-16T10:06:39+01:00 [INFO] Dienst 'ApiDemo' wurde beendet (stop).
+2026-12-16T10:06:40+01:00 [INFO] Dienst 'ApiDemo' wird über den Dienstmanager gestartet (C:\_Lokale_Daten_ungesichert\source\GitHub\vbxc\beispiele\api-demo\vbxd.json)
+2026-12-16T10:06:40+01:00 [INFO] Signatur geprüft: Herausgeber vbx (Fingerabdruck 616ec690d4d3e8fd)
+2026-12-16T10:06:40+01:00 [INFO] HTTP-API lauscht auf http://127.0.0.1:80
+2026-12-16T10:06:40+01:00 [INFO] ApiDemo gestartet: 16.12.2026 10:06:40[0m
+2026-12-16T10:06:40+01:00 [INFO] Dienst 'ApiDemo' wurde erfolgreich gestartet.
+2026-12-16T10:20:26+01:00 [INFO] Beendigung eingeleitet (stop, Timeout 10s)
+2026-12-16T10:20:26+01:00 [INFO] ApiDemo beendet: 16.12.2026 10:20:26[0m
+2026-12-16T10:20:26+01:00 [INFO] Dienst 'ApiDemo' wurde beendet (stop).
+2026-12-16T10:20:28+01:00 [INFO] Dienst 'ApiDemo' wird über den Dienstmanager gestartet (C:\_Lokale_Daten_ungesichert\source\GitHub\vbxc\beispiele\api-demo\vbxd.json)
+2026-12-16T10:20:28+01:00 [INFO] Signatur geprüft: Herausgeber vbx (Fingerabdruck 616ec690d4d3e8fd)
+2026-12-16T10:20:28+01:00 [INFO] HTTP-API lauscht auf http://127.0.0.1:5050
+2026-12-16T10:20:28+01:00 [INFO] ApiDemo gestartet: 16.12.2026 10:20:28[0m
+2026-12-16T10:20:28+01:00 [INFO] Dienst 'ApiDemo' wurde erfolgreich gestartet.
+2026-12-16T10:21:45+01:00 [INFO] Beendigung eingeleitet (stop, Timeout 10s)
+2026-12-16T10:21:45+01:00 [INFO] ApiDemo beendet: 16.12.2026 10:21:45[0m
+2026-12-16T10:21:45+01:00 [INFO] Dienst 'ApiDemo' wurde beendet (stop).
+2026-12-16T10:21:46+01:00 [INFO] Dienst 'ApiDemo' wird über den Dienstmanager gestartet (C:\_Lokale_Daten_ungesichert\source\GitHub\vbxc\beispiele\api-demo\vbxd.json)
+2026-12-16T10:21:46+01:00 [INFO] Signatur geprüft: Herausgeber vbx (Fingerabdruck 616ec690d4d3e8fd)
+2026-12-16T10:21:46+01:00 [INFO] HTTP-API lauscht auf http://127.0.0.1:49666
+2026-12-16T10:21:46+01:00 [INFO] ApiDemo gestartet: 16.12.2026 10:21:46[0m
+2026-12-16T10:21:46+01:00 [INFO] Dienst 'ApiDemo' wurde erfolgreich gestartet.
+2026-12-16T10:23:01+01:00 [INFO] Beendigung eingeleitet (stop, Timeout 10s)
+2026-12-16T10:23:01+01:00 [INFO] ApiDemo beendet: 16.12.2026 10:23:01[0m
+2026-12-16T10:23:01+01:00 [INFO] Dienst 'ApiDemo' wurde beendet (stop).
+2026-12-16T10:23:02+01:00 [INFO] Dienst 'ApiDemo' wird über den Dienstmanager gestartet (C:\_Lokale_Daten_ungesichert\source\GitHub\vbxc\beispiele\api-demo\vbxd.json)
+2026-12-16T10:23:02+01:00 [INFO] Signatur geprüft: Herausgeber vbx (Fingerabdruck 616ec690d4d3e8fd)
+2026-12-16T10:23:02+01:00 [ERROR] HTTP-API konnte nicht gestartet werden: listen tcp 127.0.0.1:28894: bind: Only one usage of each socket address (protocol/network address/port) is normally permitted.
+2026-12-16T10:23:02+01:00 [ERROR] OnStart: Fehler in Sub 'OnStart': api.Start: listen tcp 127.0.0.1:28894: bind: Only one usage of each socket address (protocol/network address/port) is normally permitted.
+2026-12-16T10:23:02+01:00 [CRITICAL] Dienststart fehlgeschlagen: Dienststart fehlgeschlagen: OnStart: Fehler in Sub 'OnStart': api.Start: listen tcp 127.0.0.1:28894: bind: Only one usage of each socket address (protocol/network address/port) is normally permitted.
+2026-12-16T10:23:03+01:00 [INFO] Fehlstartschutz: Dienst 'ApiDemo' ist nicht auf Automatisch gesetzt; Zähler zurückgesetzt.
+2026-12-16T10:29:22+01:00 [INFO] Dienst 'ApiDemo' wird über den Dienstmanager gestartet (C:\_Lokale_Daten_ungesichert\source\GitHub\vbxc\beispiele\api-demo\vbxd.json)
+2026-12-16T10:29:22+01:00 [INFO] Signatur geprüft: Herausgeber vbx (Fingerabdruck 616ec690d4d3e8fd)
+2026-12-16T10:29:22+01:00 [ERROR] HTTP-API konnte nicht gestartet werden: listen tcp 127.0.0.1:28894: bind: Only one usage of each socket address (protocol/network address/port) is normally permitted.
+2026-12-16T10:29:22+01:00 [ERROR] OnStart: Fehler in Sub 'OnStart': api.Start: listen tcp 127.0.0.1:28894: bind: Only one usage of each socket address (protocol/network address/port) is normally permitted.
+2026-12-16T10:29:22+01:00 [CRITICAL] Dienststart fehlgeschlagen: Dienststart fehlgeschlagen: OnStart: Fehler in Sub 'OnStart': api.Start: listen tcp 127.0.0.1:28894: bind: Only one usage of each socket address (protocol/network address/port) is normally permitted.
+2026-12-16T10:29:22+01:00 [WARN] Dienststart fehlgeschlagen (1 von 5 aufeinanderfolgenden Fehlstarts).
+2026-12-16T18:14:51+01:00 [INFO] Dienst 'ApiDemo' wird über den Dienstmanager gestartet (C:\_Lokale_Daten_ungesichert\source\GitHub\vbxc\beispiele\api-demo\vbxd.json)
+2026-12-16T18:14:51+01:00 [INFO] Signatur geprüft: Herausgeber vbx (Fingerabdruck 616ec690d4d3e8fd)
+2026-12-16T18:14:51+01:00 [ERROR] HTTP-API konnte nicht gestartet werden: listen tcp 127.0.0.1:28894: bind: Only one usage of each socket address (protocol/network address/port) is normally permitted.
+2026-12-16T18:14:51+01:00 [ERROR] OnStart: Fehler in Sub 'OnStart': api.Start: listen tcp 127.0.0.1:28894: bind: Only one usage of each socket address (protocol/network address/port) is normally permitted.
+2026-12-16T18:14:51+01:00 [CRITICAL] Dienststart fehlgeschlagen: Dienststart fehlgeschlagen: OnStart: Fehler in Sub 'OnStart': api.Start: listen tcp 127.0.0.1:28894: bind: Only one usage of each socket address (protocol/network address/port) is normally permitted.
+2026-12-16T18:14:51+01:00 [INFO] Fehlstartschutz: Dienst 'ApiDemo' ist nicht auf Automatisch gesetzt; Zähler zurückgesetzt.
+2026-12-16T18:15:41+01:00 [INFO] Dienst 'ApiDemo' wird über den Dienstmanager gestartet (C:\_Lokale_Daten_ungesichert\source\GitHub\vbxc\beispiele\api-demo\vbxd.json)
+2026-12-16T18:15:41+01:00 [INFO] Signatur geprüft: Herausgeber vbx (Fingerabdruck 616ec690d4d3e8fd)
+2026-12-16T18:15:41+01:00 [INFO] HTTP-API lauscht auf http://127.0.0.1:80
+2026-12-16T18:15:41+01:00 [INFO] ApiDemo gestartet: 16.12.2026 18:15:41[0m
+2026-12-16T18:15:41+01:00 [INFO] Dienst 'ApiDemo' wurde erfolgreich gestartet.
+2026-12-16T19:07:46+01:00 [INFO] Beendigung eingeleitet (stop, Timeout 10s)
+2026-12-16T19:07:46+01:00 [INFO] ApiDemo beendet: 16.12.2026 19:07:46[0m
+2026-12-16T19:07:46+01:00 [INFO] Dienst 'ApiDemo' wurde beendet (stop).
+2026-12-16T19:08:09+01:00 [INFO] Dienst 'ApiDemo' wird über den Dienstmanager gestartet (C:\_Lokale_Daten_ungesichert\source\GitHub\vbxc\beispiele\api-demo\vbxd.json)
+2026-12-16T19:08:09+01:00 [INFO] Signatur geprüft: Herausgeber vbx (Fingerabdruck 616ec690d4d3e8fd)
+2026-12-16T19:08:09+01:00 [INFO] HTTP-API lauscht auf http://127.0.0.1:80
+2026-12-16T19:08:09+01:00 [INFO] ApiDemo gestartet: 16.12.2026 19:08:09[0m
+2026-12-16T19:08:09+01:00 [INFO] Dienst 'ApiDemo' wurde erfolgreich gestartet.
+2026-12-17T05:33:21+01:00 [INFO] Beendigung eingeleitet (shutdown, Timeout 10s)
+2026-12-17T05:33:21+01:00 [INFO] ApiDemo beendet: 17.12.2026 05:33:21[0m
+2026-12-17T05:33:21+01:00 [INFO] Dienst 'ApiDemo' wurde beendet (shutdown).
+2026-12-17T14:20:10+01:00 [INFO] Dienst 'ApiDemo' wird über den Dienstmanager gestartet (C:\_Lokale_Daten_ungesichert\source\GitHub\vbxc\beispiele\api-demo\vbxd.json)
+2026-12-17T14:20:10+01:00 [INFO] Signatur geprüft: Herausgeber vbx (Fingerabdruck 616ec690d4d3e8fd)
+2026-12-17T14:20:10+01:00 [INFO] HTTP-API lauscht auf http://127.0.0.1:80
+2026-12-17T14:20:10+01:00 [INFO] ApiDemo gestartet: 17.12.2026 14:20:10[0m
+2026-12-17T14:20:10+01:00 [INFO] Dienst 'ApiDemo' wurde erfolgreich gestartet.
+2026-12-17T18:14:19+01:00 [INFO] Beendigung eingeleitet (stop, Timeout 10s)
+2026-12-17T18:14:19+01:00 [INFO] ApiDemo beendet: 17.12.2026 18:14:19[0m
+2026-12-17T18:14:19+01:00 [INFO] Dienst 'ApiDemo' wurde beendet (stop).

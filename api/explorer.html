@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VBXD API Explorer</title>
+  <style>/*__EXPLORER_CSS__*/</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#top" aria-label="VBXD API Explorer">VBXD</a>
+      <span class="topbar-title">API Explorer</span>
+      <span class="topbar-spacer"></span>
+      <button id="authorize-button" class="authorize-button" type="button">
+        <span class="authorize-lock" aria-hidden="true">▣</span>
+        <span id="authorize-label">Authorize</span>
+      </button>
+    </div>
+  </header>
+
+  <main id="top" class="page">
+    <section class="api-heading" aria-label="API-Informationen">
+      <div class="api-title-block">
+        <h1>VBXD API</h1>
+        <p>Interaktive Dokumentation der registrierten API-Endpunkte.</p>
+      </div>
+      <div class="server-box">
+        <span class="server-label">Server</span>
+        <code id="server-url"></code>
+      </div>
+    </section>
+
+    <section class="intro" aria-label="Hinweise">
+      <p>Endpunkte zum Anzeigen aufklappen. Mit <strong>Try it out</strong> Request-Felder öffnen und mit <strong>Execute</strong> senden. Es werden keine Requests automatisch ausgeführt.</p>
+    </section>
+
+    <section class="toolbar" aria-label="Endpunkte filtern">
+      <label class="toolbar-field">
+        <span>Methode</span>
+        <select id="method-filter">
+          <option value="">Alle Methoden</option>
+          <option value="GET">GET</option>
+          <option value="POST">POST</option>
+          <option value="PUT">PUT</option>
+          <option value="PATCH">PATCH</option>
+          <option value="DELETE">DELETE</option>
+          <option value="HEAD">HEAD</option>
+          <option value="OPTIONS">OPTIONS</option>
+          <option value="*">*</option>
+        </select>
+      </label>
+      <label class="toolbar-field toolbar-search">
+        <span>Filter</span>
+        <input id="route-filter" type="search" placeholder="Pfad, Handler oder Herkunft filtern …" autocomplete="off" spellcheck="false">
+      </label>
+      <span id="route-count" class="route-count"></span>
+    </section>
+
+    <section aria-label="Registrierte Endpunkte">
+      <div id="route-list" class="route-list"></div>
+      <p id="route-empty" class="empty" hidden>Keine passenden Endpunkte.</p>
+    </section>
+  </main>
+
+  <dialog id="authorization-dialog" class="authorization-dialog" aria-labelledby="authorization-title">
+    <div class="dialog-head">
+      <div>
+        <h2 id="authorization-title">Available authorizations</h2>
+        <p>Bearer-Token für geschützte Endpunkte.</p>
+      </div>
+      <button id="authorization-close" class="icon-button" type="button" aria-label="Schließen">×</button>
+    </div>
+    <label class="field">
+      <span class="field-label">Bearer-Token</span>
+      <input id="global-bearer-token" type="password" autocomplete="off" spellcheck="false" placeholder="Token eingeben">
+    </label>
+    <p class="dialog-note">Der Token bleibt nur im Arbeitsspeicher dieser Seite und wird beim Schließen des Tabs verworfen.</p>
+    <div class="dialog-actions">
+      <button id="authorization-clear" class="try-button" type="button">Clear</button>
+      <button id="authorization-save" class="execute-button" type="button">Authorize</button>
+    </div>
+  </dialog>
+
+  <script id="route-data" type="application/json">__EXPLORER_ROUTES__</script>
+  <script>/*__EXPLORER_JS__*/</script>
+</body>
+</html>

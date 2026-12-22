@@ -1,0 +1,48 @@
+# syntax=docker/dockerfile:1
+
+# Nur linux/amd64: Der JIT von VBX existiert ausschließlich für amd64.
+# Ein Build auf anderen Plattformen wird über Emulation oder buildx erstellt.
+FROM --platform=linux/amd64 golang:1.27-alpine AS build
+
+WORKDIR /src
+RUN apk add --no-cache git ca-certificates
+
+# Abhängigkeiten zuerst, damit der Modulcache bei Codeänderungen erhalten bleibt.
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY . .
+
+# CGO_ENABLED=0 deaktiviert den JIT nicht; die VM reserviert ausführbaren
+# Speicher direkt über mmap/mprotect.
+ARG VERSION=dev
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+    go build -trimpath \
+    -ldflags "-s -w -X main.Version=${VERSION}" \
+    -o /out/vbxd ./cmd/vbxd
+
+# ---------- Laufzeit ----------
+FROM --platform=linux/amd64 alpine:3.22
+
+RUN apk add --no-cache ca-certificates tzdata \
+    && addgroup -S -g 10001 vbxw \
+    && adduser -S -D -H -u 10001 -G vbxw -h /var/lib/vbxd vbxw \
+    && mkdir -p /app /etc/vbxd /var/lib/vbxd /var/log/vbxd \
+    && chown -R vbxw:vbxw /var/lib/vbxd /var/log/vbxd
+
+COPY --from=build /out/vbxd /app/vbxd
+
+# Der Containerstart wird über VBXD_CONTAINER=1 aktiviert und liest die
+# Konfigurationsdatei aus VBXD_CONFIG. Der Entrypoint benötigt keine
+# Kommandozeilenargumente.
+ENV VBXD_CONTAINER=1 \
+    VBXD_CONFIG=/etc/vbxd/vbxd.json \
+    VBXD_HOME=/var/lib/vbxd
+
+# Der Beispiel-API-Port; bei abweichendem api.bind in Compose anpassen.
+EXPOSE 8080
+
+USER vbxw:vbxw
+
+# Exec-Form: SIGTERM erreicht VBXD direkt, ohne Shell-Wrapper.
+ENTRYPOINT ["/app/vbxd"]
